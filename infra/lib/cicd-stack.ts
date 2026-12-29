@@ -7,14 +7,17 @@ export const REPOSITORIO = {
   /**
    * Prefixo do "sub" do token do GitHub. Este repositório usa o formato
    * imutável (dono@id/repo@id), e não o simples (dono/repo): conferido com
-   * `gh api repos/gamaral203/Pijamoon-Bootcamp/actions/oidc/customization/sub`.
+   * `gh api repos/gamaral203/Pijamoon-Squad/actions/oidc/customization/sub`.
    */
-  prefixoSub: 'repo:gamaral203@201172374/Pijamoon-Bootcamp@1346690770',
+  prefixoSub: 'repo:gamaral203@201172374/Pijamoon-Squad@1517179589',
   branch: 'main',
 };
 
-/** Nome padrão das roles criadas pelo `cdk bootstrap` (qualificador hnb659fds). */
-const QUALIFICADOR_BOOTSTRAP = 'hnb659fds';
+/**
+ * O motor de deploy do Desafio 3 (`cdk bootstrap --qualifier pijad3`). Ele tem o
+ * teto de permissões de seguranca/limite-d3.json: não toca no Desafio 2.
+ */
+const QUALIFICADOR_BOOTSTRAP = 'pijad3';
 
 /**
  * Deploy pelo GitHub Actions, sem nenhuma chave da AWS guardada no GitHub.
@@ -33,23 +36,20 @@ export class CiCdStack extends cdk.Stack {
     super(scope, id, props);
 
     // O "cartório" que a AWS consulta para conferir a assinatura dos tokens
-    // do GitHub. Um por conta. O thumbprint é exigido pela API, mas para o
-    // GitHub a AWS valida o certificado pela própria lista de autoridades.
-    const provedorGitHub = new iam.OidcProviderNative(this, 'ProvedorGitHub', {
-      url: 'https://token.actions.githubusercontent.com',
-      clientIds: ['sts.amazonaws.com'],
-      thumbprints: ['6938fd4d98bab03faadb97b34396831e3780aea1', '1c58a3a8518e8759bf075b76b750d4f2df264fcd'],
-    });
+    // do GitHub. Só pode existir um por conta, e a stack PijamoonCiCd (Desafio 2)
+    // já o criou: aqui ele é só referenciado. Se aquela stack for removida, o
+    // provedor sai junto e precisa ser criado de novo.
+    const arnProvedorGitHub = `arn:${this.partition}:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`;
 
     // A trust policy é a regra de quem pode "vestir" a role: só um token
     // emitido para a AWS (aud) pelo workflow da branch main deste repositório
     // (sub). StringEquals, e não StringLike: nada de curingas, nem outra
     // branch, nem pull request, nem fork.
     this.roleDeploy = new iam.Role(this, 'RoleDeployGitHub', {
-      roleName: 'pijamoon-github-deploy',
+      roleName: 'pijamoon-d3-github-deploy',
       description: 'Assumida pelo GitHub Actions (OIDC) para rodar o cdk deploy da Pijamoon',
       maxSessionDuration: cdk.Duration.hours(1),
-      assumedBy: new iam.WebIdentityPrincipal(provedorGitHub.oidcProviderArn, {
+      assumedBy: new iam.WebIdentityPrincipal(arnProvedorGitHub, {
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
           'token.actions.githubusercontent.com:sub': `${REPOSITORIO.prefixoSub}:ref:refs/heads/${REPOSITORIO.branch}`,

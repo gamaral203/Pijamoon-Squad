@@ -24,8 +24,8 @@ export function apagarLogsNoDestroy(escopo: Construct): void {
 
 /** As etiquetas de custo de todos os recursos da Pijamoon. */
 export const TAGS_DE_CUSTO = {
-  projeto: 'pijamoon',
-  desafio: 'desafio-1-commerce-serverless',
+  projeto: 'pijamoon-d3',
+  desafio: 'desafio-3-agente-de-compras',
   'gerenciado-por': 'cdk',
 };
 

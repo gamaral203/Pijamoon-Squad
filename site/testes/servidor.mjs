@@ -26,7 +26,8 @@ const TIPOS = {
   ".txt": "text/plain; charset=utf-8",
   ".json": "application/json",
 };
-const CONFIG = `window.PIJAMOON_CONFIG = { regiao: "us-east-1", idClienteCognito: "cliente-de-teste", idUserPool: "us-east-1_Teste" };`;
+const URL_LOJA = JSON.parse(fs.readFileSync(path.join(SITE, "..", "infra", "dados", "loja.json"), "utf8")).url;
+const CONFIG = `window.PIJAMOON_CONFIG = { urlLoja: "${URL_LOJA}", regiao: "us-east-1", idClienteCognito: "cliente-de-teste", idUserPool: "us-east-1_Teste" };`;
 
 http
   .createServer((req, res) => {

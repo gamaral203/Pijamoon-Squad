@@ -180,7 +180,8 @@
    */
   function preencherTexto(elemento: HTMLElement, texto: string): void {
     const loja = new URL("/", window.location.href).origin;
-    const lojaNoAr = "https://dd63n35ax2yh8.cloudfront.net";
+    // o endereço público vem do js/config.js, gerado no deploy
+    const lojaNoAr = (window as unknown as { PIJAMOON_CONFIG?: { urlLoja?: string } }).PIJAMOON_CONFIG?.urlLoja ?? loja;
     const daLoja = (endereco: string) => endereco.startsWith(loja) || endereco.startsWith(lojaNoAr);
     const limpo = texto.replace(/\*\*/g, "");
     // links em Markdown ([texto](endereço)) ou endereços soltos

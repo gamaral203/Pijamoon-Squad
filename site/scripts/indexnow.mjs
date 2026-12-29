@@ -7,7 +7,9 @@
  *   npm run avisar:buscadores
  * Resposta 200 ou 202 = recebido. Não garante indexação, só pede a visita.
  */
-const URL_LOJA = "https://dd63n35ax2yh8.cloudfront.net";
+import fs from "node:fs";
+
+const URL_LOJA = JSON.parse(fs.readFileSync(new URL("../../infra/dados/loja.json", import.meta.url), "utf8")).url;
 const CHAVE = "c83640d12db4574a47eeabe2ded68efc";
 
 const sitemap = await (await fetch(`${URL_LOJA}/sitemap.xml`)).text();
