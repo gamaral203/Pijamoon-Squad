@@ -20,3 +20,4 @@ docs/anotacoes.md
 # resultados dos testes do front (Playwright)
 site/test-results/
 site/playwright-report/
+agente/node_modules/
