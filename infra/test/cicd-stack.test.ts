@@ -6,11 +6,16 @@ const template = Template.fromStack(
   new CiCdStack(new cdk.App(), 'TesteCiCd', { env: { account: '111111111111', region: 'us-east-1' } }),
 );
 
-test('cria o provedor OIDC do GitHub, aceitando só tokens para a AWS (sts)', () => {
-  template.hasResourceProperties('AWS::IAM::OIDCProvider', {
-    Url: 'https://token.actions.githubusercontent.com',
-    ClientIdList: ['sts.amazonaws.com'],
-  });
+test('usa o provedor OIDC que já existe na conta, sem criar outro (só pode haver um)', () => {
+  template.resourceCountIs('AWS::IAM::OIDCProvider', 0);
+  const [role] = Object.values(template.findResources('AWS::IAM::Role'));
+  const [regra] = role.Properties.AssumeRolePolicyDocument.Statement;
+  expect(JSON.stringify(regra.Principal.Federated)).toContain(':iam::111111111111:oidc-provider/token.actions.githubusercontent.com');
+});
+
+test('não colide com o deploy do Desafio 2: role e repositório próprios', () => {
+  template.hasResourceProperties('AWS::IAM::Role', { RoleName: 'pijamoon-d3-github-deploy' });
+  expect(REPOSITORIO.prefixoSub).toContain('/Pijamoon-Squad@');
 });
 
 test('só o workflow da branch main deste repositório assume a role, sem curingas', () => {
@@ -36,7 +41,7 @@ test('a role só pode assumir as roles do cdk bootstrap: nada de administrador',
   expect(declaracoes[0]).toMatchObject({ Effect: 'Allow', Action: 'sts:AssumeRole' });
   // o ARN vira um Fn::Join por causa da partição ("aws"); o texto junto mostra o alvo
   const arn = JSON.stringify(declaracoes[0].Resource);
-  expect(arn).toContain(':role/cdk-hnb659fds-*-111111111111-us-east-1');
+  expect(arn).toContain(':role/cdk-pijad3-*-111111111111-us-east-1');
 
   const [role] = Object.values(template.findResources('AWS::IAM::Role'));
   expect(role.Properties.ManagedPolicyArns).toBeUndefined();

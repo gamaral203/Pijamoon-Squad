@@ -2,8 +2,11 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { vigiarErros, abrirVitrine } from "./ajuda";
+import loja from "../../infra/dados/loja.json" with { type: "json" };
 
-const RESPOSTA = "Sugiro a Camisola Limonada, R$ 79,90: https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html";
+const URL_LOJA = loja.url;
+
+const RESPOSTA = `Sugiro a Camisola Limonada, R$ 79,90: ${URL_LOJA}/produto/camisola-limonada.html`;
 
 test.describe("Consultora virtual", () => {
   test("abre, manda a pergunta com o histórico e mostra a resposta com link do produto", async ({ page }) => {
@@ -69,7 +72,7 @@ test.describe("Consultora virtual", () => {
     await page.route("**/api/assistente", (rota) =>
       rota.fulfill({
         json: {
-          resposta: "Veja a [Camisola Limonada](https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html). Ou [este site](https://golpe.exemplo).",
+          resposta: `Veja a [Camisola Limonada](${URL_LOJA}/produto/camisola-limonada.html). Ou [este site](https://golpe.exemplo).`,
           fontes: [],
         },
       }),
@@ -112,10 +115,10 @@ test.describe("Consultora virtual: fotos dos pijamas citados", () => {
   test("a resposta que cita pijamas mostra foto, nome e preço; id que não existe é ignorado", async ({ page }) => {
     const erros = vigiarErros(page);
     const resposta =
-      "Opções até R$ 90: [Pijama Poá dos Sonhos](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-poa-dos-sonhos.html), " +
-      "[Camisola Limonada](https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html) e " +
-      "[um que não existe](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-inventado.html). " +
-      "De novo o Poá: https://dd63n35ax2yh8.cloudfront.net/produto/pijama-poa-dos-sonhos.html";
+      `Opções até R$ 90: [Pijama Poá dos Sonhos](${URL_LOJA}/produto/pijama-poa-dos-sonhos.html), ` +
+      `[Camisola Limonada](${URL_LOJA}/produto/camisola-limonada.html) e ` +
+      `[um que não existe](${URL_LOJA}/produto/pijama-inventado.html). ` +
+      `De novo o Poá: ${URL_LOJA}/produto/pijama-poa-dos-sonhos.html`;
     await page.route("**/api/assistente", (rota) => rota.fulfill({ json: { resposta, fontes: [] } }));
     await abrirVitrine(page);
 
@@ -130,7 +133,7 @@ test.describe("Consultora virtual: fotos dos pijamas citados", () => {
     await expect(cards.nth(0)).toHaveAttribute("href", "/produto/pijama-poa-dos-sonhos.html");
     // a miniatura nítida, e não a foto grande de 900×1350
     await expect(cards.nth(1).locator("img")).toHaveAttribute("src", /^\/img\/produtos\/mini\/.+\.jpg$/);
-    expect(await cards.nth(1).locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(240);
+    await expect.poll(() => cards.nth(1).locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(240);
 
     // a conversa salva redesenha os cards ao trocar de página
     await page.goto("/como-fiz/index.html");

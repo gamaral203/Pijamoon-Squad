@@ -16,8 +16,8 @@ import { funcaoNode } from './funcao';
 
 const RAIZ = path.join(__dirname, '..', '..');
 
-/** Endereço público da loja: vai nos links dos produtos que o assistente cita. */
-export const URL_LOJA = 'https://dd63n35ax2yh8.cloudfront.net';
+/** Endereço público da loja (infra/dados/loja.json): vai nos links dos produtos que o assistente cita. */
+export const URL_LOJA: string = JSON.parse(fs.readFileSync(path.join(RAIZ, 'infra', 'dados', 'loja.json'), 'utf-8')).url;
 
 /** Modelo que transforma texto em vetor (Knowledge Base): Titan v2, 1024 dimensões. */
 export const MODELO_EMBEDDING = 'amazon.titan-embed-text-v2:0';
@@ -27,7 +27,7 @@ export const DIMENSOES = 1024;
 export const MODELO_CHAT = 'amazon.nova-pro-v1:0';
 
 /** Conversas por dia com o Bedrock, no máximo. Acima disso, o assistente avisa que volta amanhã. */
-export const LIMITE_DIARIO_ASSISTENTE = 300;
+export const LIMITE_DIARIO_ASSISTENTE = 50;
 
 interface Produto {
   id: string;

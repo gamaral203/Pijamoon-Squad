@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGO = path.join(SITE, "..", "infra", "dados", "produtos.json");
-const URL_LOJA = "https://dd63n35ax2yh8.cloudfront.net";
+const URL_LOJA = JSON.parse(fs.readFileSync(path.join(SITE, "..", "infra", "dados", "loja.json"), "utf8")).url;
 const MARCA = "Pijamoon";
 const CONFERIR = process.argv.includes("--conferir");
 

@@ -16,7 +16,10 @@
       "test"
     ]
   },
+  "toolkitStackName": "CDKToolkitPijamoonD3",
   "context": {
+    "@aws-cdk/core:bootstrapQualifier": "pijad3",
+    "@aws-cdk/core:permissionsBoundary": { "name": "pijamoon-d3-limite" },
     "cloudfrontLiberado": true,
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,

@@ -1,0 +1,236 @@
+{
+  "Description": "Pijamoon (Desafio 3): teto de permissoes que impede tocar no Desafio 2",
+  "Resources": {
+    "Limite": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "ManagedPolicyName": "pijamoon-d3-limite",
+        "Description": "Teto do Desafio 3: nada do Desafio 2",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "TetoLiberado",
+              "Effect": "Allow",
+              "Action": "*",
+              "Resource": "*"
+            },
+            {
+              "Sid": "NadaDoDesafio2",
+              "Effect": "Deny",
+              "Action": "*",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:function:PijamoonSite-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:event-source-mapping:16dc3a46-739d-4420-bc12-39bac537ed87"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:event-source-mapping:4095abc3-fffd-4348-8f34-5e34b3a1afcd"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:layer:AssistenteCopiaDocumentosAwsCliLayer07A98A39:1"
+                },
+                {
+                  "Fn::Sub": "arn:aws:lambda:us-east-1:${AWS::AccountId}:layer:CopiaSiteAwsCliLayerAB0EB1F2:1"
+                },
+                {
+                  "Fn::Sub": "arn:aws:dynamodb:us-east-1:${AWS::AccountId}:table/PijamoonStack-*"
+                },
+                "arn:aws:s3:::pijamoonstack-*",
+                "arn:aws:s3:::pijamoonsite-*",
+                {
+                  "Fn::Sub": "arn:aws:s3vectors:us-east-1:${AWS::AccountId}:bucket/pijamoonstack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:sqs:us-east-1:${AWS::AccountId}:PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:sns:us-east-1:${AWS::AccountId}:PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:sns:us-east-1:${AWS::AccountId}:PijamoonSite-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudwatch:us-east-1:${AWS::AccountId}:alarm:PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudwatch:us-east-1:${AWS::AccountId}:alarm:PijamoonSite-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:PijamoonSite-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/PijamoonStack-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:logs:us-east-1:${AWS::AccountId}:log-group:/aws/lambda/PijamoonSite-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:events:us-east-1:${AWS::AccountId}:event-bus/PijamoonStack*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:events:us-east-1:${AWS::AccountId}:rule/PijamoonStack*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:apigateway:us-east-1::/apis/gu3pxp1dn1"
+                },
+                {
+                  "Fn::Sub": "arn:aws:apigateway:us-east-1::/apis/gu3pxp1dn1/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cognito-idp:us-east-1:${AWS::AccountId}:userpool/us-east-1_1fc2iBncp"
+                },
+                {
+                  "Fn::Sub": "arn:aws:bedrock:us-east-1:${AWS::AccountId}:knowledge-base/VMAQQ6MUKF"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:distribution/E3CPDK80LNQIF1"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/E1VNRVMXJ18C9D"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/ce752dba-84b8-4c5b-8d0f-5baa60551d8c"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudfront::${AWS::AccountId}:function/us-east-1PijamoonSite*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:budgets::${AWS::AccountId}:budget/pijamoon-limite-mensal"
+                },
+                {
+                  "Fn::Sub": "arn:aws:s3:::cdk-hnb659fds-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:ecr:us-east-1:${AWS::AccountId}:repository/cdk-hnb659fds-*"
+                }
+              ]
+            },
+            {
+              "Sid": "NaoAlteraVersaoDoMotorPadrao",
+              "Effect": "Deny",
+              "Action": [
+                "ssm:Put*",
+                "ssm:Delete*",
+                "ssm:Label*",
+                "ssm:Unlabel*",
+                "ssm:Add*",
+                "ssm:Remove*"
+              ],
+              "Resource": {
+                "Fn::Sub": "arn:aws:ssm:us-east-1:${AWS::AccountId}:parameter/cdk-bootstrap/hnb659fds/*"
+              }
+            },
+            {
+              "Sid": "SoAlteraStacksDoDesafio3",
+              "Effect": "Deny",
+              "Action": [
+                "cloudformation:Create*",
+                "cloudformation:Update*",
+                "cloudformation:Delete*",
+                "cloudformation:Execute*",
+                "cloudformation:Set*",
+                "cloudformation:Rollback*",
+                "cloudformation:Continue*",
+                "cloudformation:Cancel*",
+                "cloudformation:Tag*",
+                "cloudformation:Untag*"
+              ],
+              "NotResource": [
+                {
+                  "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/PijamoonD3Stack/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/PijamoonD3Site/*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:cloudformation:us-east-1:${AWS::AccountId}:stack/PijamoonD3Agente/*"
+                }
+              ]
+            },
+            {
+              "Sid": "SoMexeEmPapeisDoDesafio3",
+              "Effect": "Deny",
+              "Action": [
+                "iam:Add*",
+                "iam:Attach*",
+                "iam:Create*",
+                "iam:Delete*",
+                "iam:Detach*",
+                "iam:PassRole",
+                "iam:Put*",
+                "iam:Remove*",
+                "iam:Set*",
+                "iam:Tag*",
+                "iam:Untag*",
+                "iam:Update*",
+                "iam:Upload*",
+                "sts:AssumeRole"
+              ],
+              "NotResource": [
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/PijamoonD3*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/pijamoon-d3-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/cdk-pijad3-*"
+                },
+                {
+                  "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/aws-service-role/*"
+                }
+              ]
+            },
+            {
+              "Sid": "PapelNovoNasceComOLimite",
+              "Effect": "Deny",
+              "Action": [
+                "iam:CreateRole",
+                "iam:PutRolePermissionsBoundary",
+                "iam:PutRolePolicy",
+                "iam:AttachRolePolicy"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "iam:PermissionsBoundary": {
+                    "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:policy/pijamoon-d3-limite"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "NaoTiraOLimite",
+              "Effect": "Deny",
+              "Action": "iam:DeleteRolePermissionsBoundary",
+              "Resource": "*"
+            },
+            {
+              "Sid": "NaoMudaOProprioMotor",
+              "Effect": "Deny",
+              "Action": [
+                "iam:Attach*",
+                "iam:Delete*",
+                "iam:Detach*",
+                "iam:Put*",
+                "iam:Update*"
+              ],
+              "Resource": {
+                "Fn::Sub": "arn:aws:iam::${AWS::AccountId}:role/cdk-pijad3-*"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

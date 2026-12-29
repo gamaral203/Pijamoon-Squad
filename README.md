@@ -536,7 +536,7 @@ cliente ─▶ POST /api/assistente ─▶ Lambda ─▶ Retrieve (6 trechos mai
 - **Vetores no S3 Vectors:** centavos por mês, contra centenas de dólares de um OpenSearch Serverless.
 - **Nova Pro** para conversar: o Claude no Bedrock exige um formulário de uso que a conta da academia não tem. Trocar o modelo é uma linha (`MODELO_CHAT`).
 - **A busca usa também a pergunta anterior** do cliente, para entender continuações como "e no tamanho G?". A conversa vai junto (até 6 mensagens).
-- **Custo sob controle:** mensagem de até 500 caracteres, no máximo 300 conversas por dia (contador atômico no DynamoDB) e o throttling da API.
+- **Custo sob controle:** mensagem de até 500 caracteres, no máximo 50 conversas por dia nesta loja (300 na do Desafio 2) (contador atômico no DynamoDB) e o throttling da API.
 - **Cada pessoa vê só a própria conversa:** a conversa de quem está logado fica no servidor, por conta (`GET` e `PUT /api/assistente/conversa`, com login, tabela própria e TTL de 30 dias), e volta em qualquer aparelho. A do visitante fica só na aba do navegador e some ao fechar. A cópia da aba sabe de quem é: ao entrar, sair ou trocar de conta, a conversa anterior é descartada, e sair da conta também a apaga do navegador. Antes, a conversa ficava na aba sem dono, e continuava na tela depois de sair da conta.
 - **No site, a resposta é texto, nunca HTML:** só links para a própria loja viram links. Um teste do front manda HTML malicioso como resposta e confere que nada vira código.
 
@@ -604,12 +604,11 @@ infra/      AWS CDK em TypeScript, com testes (jest):
               dados/          catálogo (produtos.json) e a proposta do Bedrock
               conhecimento/   políticas fictícias da loja, para a consultora
               scripts/        enriquecimento do catálogo com o Bedrock
-              PijamoonStack   back-end: API, catálogo, busca, checkout, pedidos,
+              PijamoonD3Stack   back-end: API, catálogo, busca, checkout, pedidos,
                               mensagens, carrinho, assistente (Knowledge Base),
                               conversa, Cognito e alarmes
-              PijamoonSite    hospedagem no CloudFront, com o disjuntor de custo
-              PijamoonCustos  alerta de custo no AWS Budgets
-              PijamoonCiCd    role do GitHub Actions via OIDC
+              PijamoonD3Site    hospedagem no CloudFront, com o disjuntor de custo
+              PijamoonD3CiCd    role do GitHub Actions via OIDC
 docs/       diagrama de arquitetura (draw.io e PNG)
 .github/    workflows: ci.yaml (pull requests) e deploy.yaml (merge na main)
 ```
@@ -642,40 +641,48 @@ O caminho normal é automático: **branch → pull request → merge**. O CI tes
 ```bash
 cd infra
 npm ci
-npx cdk bootstrap aws://<ID_DA_CONTA>/us-east-1 --profile desafio
+aws cloudformation deploy --stack-name PijamoonD3Limite --template-file seguranca/limite-d3.json \
+  --capabilities CAPABILITY_NAMED_IAM --profile desafio --region us-east-1
+npx cdk bootstrap aws://<ID_DA_CONTA>/us-east-1 --profile desafio --qualifier pijad3 \
+  --toolkit-stack-name CDKToolkitPijamoonD3 --termination-protection \
+  --cloudformation-execution-policies arn:aws:iam::<ID_DA_CONTA>:policy/pijamoon-d3-limite \
+  --custom-permissions-boundary pijamoon-d3-limite --apply-permissions-boundary-to-all-roles
 ```
 
-O bootstrap cria o bucket e as roles que o CDK usa para implantar (stack `CDKToolkit`).
+**Separação do Desafio 2.** As duas lojas dividem a conta, então o Desafio 3 tem um motor de deploy próprio (`pijad3`) com um teto de permissões (*permissions boundary*, gerado por `infra/seguranca/gerar-limite.mjs`). O teto nega qualquer ação nos recursos do Desafio 2 e vale também para todo papel que o Desafio 3 criar. Do outro lado, as stacks do Desafio 2 têm proteção contra exclusão e uma política que nega atualizações. O que continua compartilhado: o orçamento de US$ 20 e as cotas da conta (Lambda, Bedrock).
+
+O bootstrap cria o bucket e as roles que o CDK usa para implantar (stack `CDKToolkitPijamoonD3`).
 
 ### 2. Primeiro deploy, à mão
 
 ```bash
 npm --prefix ../site ci
 npm --prefix ../site run build
-npx cdk deploy PijamoonCustos PijamoonStack PijamoonSite --profile desafio -c emailAlertas=<e-mail>
+npx cdk deploy PijamoonD3Stack PijamoonD3Site --profile desafio -c emailAlertas=<e-mail>
 ```
 
-- `PijamoonCustos` primeiro: o alerta de custo começa a vigiar a conta antes de qualquer outro recurso.
-- O e-mail vem por contexto (`-c`) e nunca fica no repositório. Sem ele, a stack de custos não é criada e o disjuntor não manda e-mail.
-- Dois e-mails da AWS chegam para confirmar: o canal de notificações do Budgets e a inscrição no tópico do disjuntor.
-- No fim, a saída `PijamoonSite.UrlLoja` é a URL pública da loja.
+- Esta loja (Desafio 3) divide a conta com a do Desafio 2, que usa as stacks `PijamoonStack`, `PijamoonSite`, `PijamoonCustos` e `PijamoonCiCd`. O prefixo `PijamoonD3` mantém as duas separadas: nunca implante daqui com os nomes antigos.
+- O alerta de custo já existe na conta (`PijamoonCustos`) e soma o gasto das duas lojas, então não é criado de novo.
+- O e-mail vem por contexto (`-c`) e nunca fica no repositório. Sem ele, os alarmes e o disjuntor não mandam e-mail.
+- Dois e-mails da AWS chegam para confirmar: as inscrições nos tópicos dos alarmes e do disjuntor.
+- No fim, a saída `PijamoonD3Site.UrlLoja` é a URL pública da loja. Coloque-a em `infra/dados/loja.json`, rode `npm --prefix ../site run gerar:geo` e implante de novo: os links do chat, o sitemap e o JSON-LD usam esse endereço.
 
 ### 3. Ligar o deploy automático (uma vez)
 
 ```bash
-npx cdk deploy PijamoonCiCd --profile desafio
+npx cdk deploy PijamoonD3CiCd --profile desafio
 ```
 
 No repositório do GitHub, em *Settings → Secrets and variables → Actions*, cadastre:
 
 | Nome | Tipo | Valor |
 | --- | --- | --- |
-| `AWS_ROLE_DEPLOY` | variável | a saída `PijamoonCiCd.ArnRoleDeploy` |
+| `AWS_ROLE_DEPLOY` | variável | a saída `PijamoonD3CiCd.ArnRoleDeploy` |
 | `EMAIL_ALERTAS` | segredo | o e-mail dos alertas |
 
 Antes de usar em outro repositório, ajuste o `prefixoSub` em `infra/lib/cicd-stack.ts`. Ele é conferido com `gh api repos/<dono>/<repo>/actions/oidc/customization/sub`.
 
-A partir daí, cada merge na `main` roda os testes e implanta `PijamoonStack`, `PijamoonSite` e `PijamoonCustos`. A `PijamoonCiCd` só muda à mão.
+A partir daí, cada merge na `main` roda os testes e implanta `PijamoonD3Stack` e `PijamoonD3Site`. A `PijamoonD3CiCd` só muda à mão.
 
 ### Operação
 
@@ -683,19 +690,18 @@ A partir daí, cada merge na `main` roda os testes e implanta `PijamoonStack`, `
 | --- | --- |
 | O disjuntor tirou o site do ar | Entender a causa e religar: `aws lambda invoke --function-name <NomeFuncaoDisjuntor> --cli-binary-format raw-in-base64-out --payload '{"acao":"religar"}' resposta.json --profile desafio` |
 | Mensagens na DLQ | Ver o motivo no log da Lambda de pedidos, corrigir e devolver para a fila: `aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN da fila> --profile desafio` |
-| Alerta de custo | Cost Explorer filtrado pela tag `projeto = pijamoon` para achar o serviço. Se preciso, remover a loja (abaixo): o alerta continua ativo |
+| Alerta de custo | Cost Explorer filtrado pela tag `projeto = pijamoon-d3` para achar o serviço. Se preciso, remover a loja (abaixo): o alerta continua ativo |
 | Implantar sem merge | Aba *Actions → Deploy → Run workflow* |
 
 ### Como remover tudo
 
 ```bash
 cd infra
-npx cdk destroy PijamoonSite PijamoonStack --profile desafio   # a loja
-npx cdk destroy PijamoonCustos --profile desafio               # o alerta de custo
-npx cdk destroy PijamoonCiCd --profile desafio                 # o deploy pelo GitHub
+npx cdk destroy PijamoonD3Site PijamoonD3Stack --profile desafio   # a loja
+npx cdk destroy PijamoonD3CiCd --profile desafio                 # o deploy pelo GitHub
 ```
 
-- A ordem importa: a `PijamoonSite` usa a API da `PijamoonStack`, então sai primeiro.
+- A ordem importa: a `PijamoonD3Site` usa a API da `PijamoonD3Stack`, então sai primeiro.
 - Tudo foi configurado para sair junto: tabelas, User Pool, buckets (esvaziados antes) e grupos de logs. Nada fica cobrando depois.
 - A `CDKToolkit` (bootstrap) fica. Para removê-la também, apague a stack no CloudFormation e o bucket `cdk-hnb659fds-assets-*`.
 

@@ -2,12 +2,12 @@
 #
 # Sem nenhuma chave da AWS guardada no GitHub: o workflow pede um token OIDC
 # ao GitHub, e a AWS troca esse token por credenciais temporárias da role
-# pijamoon-github-deploy (stack PijamoonCiCd). A trust policy da role só aceita
+# pijamoon-d3-github-deploy (stack PijamoonD3CiCd). A trust policy da role só aceita
 # tokens desta branch deste repositório.
 #
 # Configuração no GitHub (Settings → Secrets and variables → Actions):
-#   variável AWS_ROLE_DEPLOY → ARN da role (saída ArnRoleDeploy da PijamoonCiCd)
-#   segredo  EMAIL_ALERTAS   → e-mail dos alertas de custo e do disjuntor
+#   variável AWS_ROLE_DEPLOY → ARN da role (saída ArnRoleDeploy da PijamoonD3CiCd)
+#   segredo  EMAIL_ALERTAS   → e-mail dos alarmes e do disjuntor
 name: Deploy
 
 on:
@@ -86,7 +86,7 @@ jobs:
           aws-region: us-east-1
           role-session-name: pijamoon-deploy-${{ github.run_id }}
 
-      # As três stacks da loja. A PijamoonCiCd fica de fora de propósito: é ela
+      # As duas stacks da loja. A PijamoonD3CiCd fica de fora de propósito: é ela
       # que dá ao GitHub o direito de implantar, então só muda à mão.
       # --require-approval never: no robô não há ninguém para responder "y".
       - name: Implantar (cdk deploy)
@@ -94,6 +94,6 @@ jobs:
         env:
           EMAIL_ALERTAS: ${{ secrets.EMAIL_ALERTAS }}
         run: >
-          npx cdk deploy PijamoonStack PijamoonSite PijamoonCustos
+          npx cdk deploy PijamoonD3Stack PijamoonD3Site
           --require-approval never
           -c emailAlertas="$EMAIL_ALERTAS"

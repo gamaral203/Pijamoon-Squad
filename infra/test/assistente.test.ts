@@ -3,7 +3,7 @@
 import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { PijamoonStack } from '../lib/pijamoon-stack';
-import { climasDoProduto, documentoDoProduto, documentosPorClima, MODELO_CHAT, MODELO_EMBEDDING } from '../lib/servico-assistente';
+import { climasDoProduto, documentoDoProduto, documentosPorClima, MODELO_CHAT, MODELO_EMBEDDING, URL_LOJA } from '../lib/servico-assistente';
 import catalogo from '../dados/produtos.json';
 
 const enviarDynamo = jest.fn();
@@ -178,7 +178,7 @@ describe('Documento de cada produto para a Knowledge Base', () => {
     expect(doc).toContain('# Pijama Jardim Encantado');
     expect(doc).toContain('- Preço: R$ 119,90');
     expect(doc).toContain('- Tamanhos: P, M, G, GG');
-    expect(doc).toContain('- Link: https://dd63n35ax2yh8.cloudfront.net/produto/pijama-jardim-encantado.html');
+    expect(doc).toContain(`- Link: ${URL_LOJA}/produto/pijama-jardim-encantado.html`);
     expect(doc).toContain('- Peças: camiseta e calça comprida');
     expect(doc).toContain(`Descrição: ${p.descricao}`);
   });
@@ -203,7 +203,7 @@ describe('Documento de cada produto para a Knowledge Base', () => {
     expect(Object.keys(docs).sort()).toEqual(['colecoes/clima-calor.md', 'colecoes/clima-frio.md', 'colecoes/clima-meia-estacao.md']);
     const calor = docs['colecoes/clima-calor.md'];
     expect(calor).toContain('fresquinho');
-    expect(calor).toContain('Camisola Limonada (R$ 79,90): https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html');
+    expect(calor).toContain(`Camisola Limonada (R$ 79,90): ${URL_LOJA}/produto/camisola-limonada.html`);
     expect(calor).not.toContain('Laço de Lua');
     expect(calor).not.toContain('Jardim Encantado');
     const frio = docs['colecoes/clima-frio.md'];

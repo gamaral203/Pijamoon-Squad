@@ -15,6 +15,7 @@ import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import { Construct } from 'constructs';
 import { funcaoNode } from './funcao';
 import { apagarLogsNoDestroy } from './regras';
+import { URL_LOJA } from './servico-assistente';
 
 const RAIZ = path.join(__dirname, '..', '..');
 
@@ -161,7 +162,7 @@ export class SiteStack extends cdk.Stack {
       : undefined;
 
     const distribuicao = new cloudfront.Distribution(this, 'DistribuicaoSite', {
-      comment: 'Pijamoon: site e API',
+      comment: 'Pijamoon D3: site e API',
       defaultRootObject: 'index.html',
       // Todas as regiões da borda (padrão), inclusive São Paulo: os clientes
       // estão no Brasil. A franquia gratuita de 1 TB vale para qualquer classe;
@@ -221,6 +222,7 @@ export class SiteStack extends cdk.Stack {
       regiao: this.region,
       idClienteCognito: props.idClienteCognito,
       idUserPool: props.idUserPool,
+      urlLoja: URL_LOJA,
     })};\n`;
 
     new s3deploy.BucketDeployment(this, 'CopiaSite', {

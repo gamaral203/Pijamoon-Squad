@@ -5,8 +5,9 @@
  */
 import { test, expect } from "@playwright/test";
 import catalogo from "../../infra/dados/produtos.json" with { type: "json" };
+import loja from "../../infra/dados/loja.json" with { type: "json" };
 
-const URL_LOJA = "https://dd63n35ax2yh8.cloudfront.net";
+const URL_LOJA = loja.url;
 const preco = (valor: number) => `R$ ${valor.toFixed(2).replace(".", ",")}`;
 
 test.describe("GEO: catálogo legível sem JavaScript", () => {
