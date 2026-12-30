@@ -2,7 +2,7 @@
 
 Loja de pijamas headless publicada na AWS com back-end serverless orientado a eventos e toda a infraestrutura definida como código com AWS CDK.
 
-**🌐 Loja no ar:** https://dd63n35ax2yh8.cloudfront.net
+**🌐 Loja no ar:** https://d193e2umdhnj73.cloudfront.net
 
 > ✅ **Etapas obrigatórias e extras concluídos.** O andamento está no [Roadmap](#roadmap), e as instruções para implantar e remover estão em [Como implantar](#como-implantar).
 >
