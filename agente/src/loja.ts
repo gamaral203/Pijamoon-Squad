@@ -7,19 +7,90 @@
 import type { ToolContext } from "@strands-agents/sdk";
 import loja from "../../infra/dados/loja.json" with { type: "json" };
 
-const TEMPO_LIMITE_MS = 10_000;
+export const TEMPO_LIMITE_MS = 10_000;
 
-export async function chamarLoja(contexto: ToolContext | undefined, metodo: string, caminho: string, corpo?: unknown) {
+/** URL base da loja, lida em tempo de execução para facilitar testes locais. */
+export const urlLoja = (): string => (process.env.URL_LOJA ?? loja.url).replace(/\/+$/, "");
+
+export class ErroLoja extends Error {
+  readonly status: number;
+  readonly dados: unknown;
+
+  constructor(mensagem: string, status: number, dados: unknown = {}) {
+    super(mensagem);
+    this.name = "ErroLoja";
+    this.status = status;
+    this.dados = dados;
+  }
+}
+
+export interface RespostaLoja<T = unknown> {
+  status: number;
+  dados: T;
+}
+
+function extrairMensagemErro(dados: unknown, status: number): string {
+  if (dados && typeof dados === "object") {
+    const corpo = dados as { erro?: unknown; detalhes?: unknown };
+    if (typeof corpo.erro === "string" && corpo.erro.trim()) {
+      if (Array.isArray(corpo.detalhes) && corpo.detalhes.length > 0) {
+        const detalhes = corpo.detalhes.filter((d): d is string => typeof d === "string" && d.trim().length > 0);
+        if (detalhes.length > 0) return `${corpo.erro} ${detalhes.join(" ")}`;
+      }
+      return corpo.erro;
+    }
+  }
+  return `A loja respondeu ${status}.`;
+}
+
+/**
+ * Executa uma chamada autenticada à API da loja devolvendo status HTTP e JSON.
+ */
+export async function chamarLojaComStatus<T = unknown>(
+  contexto: ToolContext | undefined,
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+): Promise<RespostaLoja<T>> {
   const token = contexto?.invocationState?.token;
-  if (typeof token !== "string") throw new Error("Sem login: esta ferramenta só funciona para o cliente logado.");
+  if (typeof token !== "string" || !token.trim()) {
+    throw new ErroLoja("Sem login: esta ferramenta só funciona para o cliente logado.", 401);
+  }
 
-  const r = await fetch(`${process.env.URL_LOJA ?? loja.url}${caminho}`, {
-    method: metodo,
-    headers: { Authorization: `Bearer ${token}`, ...(corpo ? { "content-type": "application/json" } : {}) },
-    body: corpo ? JSON.stringify(corpo) : undefined,
-    signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
-  });
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(dados.erro ?? `A loja respondeu ${r.status}.`);
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${urlLoja()}${caminho}`, {
+      method: metodo,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(corpo !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+      signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+    });
+  } catch (erro) {
+    if (erro instanceof Error && (erro.name === "TimeoutError" || erro.name === "AbortError")) {
+      throw new ErroLoja("A loja demorou demais para responder. Tente novamente em instantes.", 504);
+    }
+    throw erro;
+  }
+
+  const dados = (await resposta.json().catch(() => ({}))) as T;
+  if (!resposta.ok) {
+    throw new ErroLoja(extrairMensagemErro(dados, resposta.status), resposta.status, dados);
+  }
+  return { status: resposta.status, dados };
+}
+
+/**
+ * Chama uma rota autenticada da API da loja em nome do cliente logado.
+ */
+export async function chamarLoja<T = unknown>(
+  contexto: ToolContext | undefined,
+  metodo: string,
+  caminho: string,
+  corpo?: unknown,
+): Promise<T> {
+  const { dados } = await chamarLojaComStatus<T>(contexto, metodo, caminho, corpo);
   return dados;
 }

@@ -97,10 +97,14 @@ const invocar = (corpo, headers = { authorization: `Bearer ${TOKEN}` }) =>
   fetch(`${base}/invocations`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(corpo) });
 const doModelo = () => chamadas.filter((c) => c.url.endsWith("/converse")).map((c) => JSON.parse(c.corpo));
 
-test("os arquivos do pacote saem com a permissão que o AgentCore exige (644)", () => {
-  const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-  for (const arquivo of fs.readdirSync(dist)) assert.equal((fs.statSync(dist + arquivo).mode & 0o777).toString(8), "644", arquivo);
-});
+test(
+  "os arquivos do pacote saem com a permissão que o AgentCore exige (644)",
+  { skip: process.platform === "win32" && "Windows (NTFS) não suporta bits de permissão POSIX (644)" },
+  () => {
+    const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+    for (const arquivo of fs.readdirSync(dist)) assert.equal((fs.statSync(dist + arquivo).mode & 0o777).toString(8), "644", arquivo);
+  },
+);
 
 test("/ping responde Healthy", async () => {
   const r = await fetch(`${base}/ping`);
