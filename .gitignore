@@ -21,3 +21,5 @@ docs/anotacoes.md
 site/test-results/
 site/playwright-report/
 agente/node_modules/
+# gerado pelo build do agente
+agente/dist/

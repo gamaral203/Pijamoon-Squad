@@ -28,6 +28,7 @@ jobs:
           cache-dependency-path: |
             site/package-lock.json
             infra/package-lock.json
+            agente/package-lock.json
 
       - name: Compilar o site (TypeScript → site/js/)
         working-directory: site
@@ -42,6 +43,14 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:front
+
+      # O CDK publica o pacote agente/dist. O teste sobe esse pacote e fala com
+      # ele por HTTP, com a AWS e a loja simuladas.
+      - name: Empacotar e testar o agente
+        working-directory: agente
+        run: |
+          npm ci
+          npm test
 
       - name: Rodar os testes da infra e das Lambdas
         working-directory: infra
