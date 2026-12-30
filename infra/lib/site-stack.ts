@@ -94,6 +94,8 @@ export interface SiteStackProps extends cdk.StackProps {
   readonly idUserPool: string;
   /** Opcional: também avisa este e-mail quando o disjuntor desarmar. */
   readonly emailAlertas?: string;
+  /** Se o chat de quem está logado fala com o agente (vai no js/config.js). */
+  readonly agenteLigado?: boolean;
   /**
    * A academia bloqueou de novo o CloudFront na conta (SCP, desde 14/12/2026):
    * nem ler a distribuição é permitido. Com `false`, o deploy não encosta na
@@ -223,6 +225,7 @@ export class SiteStack extends cdk.Stack {
       idClienteCognito: props.idClienteCognito,
       idUserPool: props.idUserPool,
       urlLoja: URL_LOJA,
+      agente: props.agenteLigado ?? false,
     })};\n`;
 
     new s3deploy.BucketDeployment(this, 'CopiaSite', {

@@ -65,12 +65,21 @@ jobs:
           cache-dependency-path: |
             site/package-lock.json
             infra/package-lock.json
+            agente/package-lock.json
 
       - name: Compilar o site (TypeScript → site/js/)
         working-directory: site
         run: |
           npm ci
           npm run build
+
+      # O CDK publica o pacote agente/dist. O teste sobe esse pacote e fala com
+      # ele por HTTP, com a AWS e a loja simuladas.
+      - name: Empacotar e testar o agente
+        working-directory: agente
+        run: |
+          npm ci
+          npm test
 
       # Os testes rodam de novo aqui: nada vai para a AWS se algum falhar.
       - name: Rodar os testes
@@ -86,7 +95,8 @@ jobs:
           aws-region: us-east-1
           role-session-name: pijamoon-deploy-${{ github.run_id }}
 
-      # As duas stacks da loja. A PijamoonD3CiCd fica de fora de propósito: é ela
+      # As duas stacks da loja. A PijamoonD3Agente ainda é implantada à mão (ver o
+      # README). A PijamoonD3CiCd fica de fora de propósito: é ela
       # que dá ao GitHub o direito de implantar, então só muda à mão.
       # --require-approval never: no robô não há ninguém para responder "y".
       - name: Implantar (cdk deploy)

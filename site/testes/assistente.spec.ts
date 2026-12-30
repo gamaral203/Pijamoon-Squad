@@ -238,4 +238,88 @@ test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () 
       { papel: "assistente", texto: "Resposta da consultora." },
     ]);
   });
+
+  test.describe("com o agente ligado", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/js/config.js", (rota) =>
+        rota.fulfill({
+          contentType: "application/javascript",
+          body: 'window.PIJAMOON_CONFIG = { regiao: "us-east-1", idClienteCognito: "cliente-de-teste", idUserPool: "us-east-1_Teste", agente: true };',
+        }),
+      );
+      await page.route("**/api/assistente/conversa", (rota) => rota.fulfill({ json: { mensagens: [], atualizadoEm: null } }));
+      await abrirVitrine(page);
+    });
+
+    test("logado fala com o agente, com o token", async ({ page }) => {
+      const autorizacoes: (string | undefined)[] = [];
+      await page.route("**/api/assistente/agente", (rota) => {
+        autorizacoes.push(rota.request().headers()["authorization"]);
+        return rota.fulfill({ json: { resposta: "Sua sacola tem 1 pijama.", fontes: [] } });
+      });
+      await logarComo(page, "ana@exemplo.com");
+      await page.reload();
+      await page.locator(".assistente-botao").click();
+      await perguntar(page, "o que tem na minha sacola?");
+      await expect(page.locator(".assistente-msg-assistente").last()).toHaveText("Sua sacola tem 1 pijama.");
+      expect(autorizacoes).toHaveLength(1);
+      const claims = JSON.parse(Buffer.from(autorizacoes[0]!.split(".")[1], "base64url").toString());
+      expect(claims.email).toBe("ana@exemplo.com");
+    });
+
+    test("visitante continua na consultora sem agente", async ({ page }) => {
+      await page.locator(".assistente-botao").click();
+      await perguntar(page, "qual o frete?");
+      await expect(page.locator(".assistente-msg-assistente").last()).toHaveText("Resposta da consultora.");
+    });
+
+    test("sessão vencida no meio da conversa: pede login e não deixa a conversa para o visitante", async ({ page }) => {
+      await page.route("**/api/sessao", (rota) => rota.fulfill({ json: {} }));
+      await logarComo(page, "ana@exemplo.com");
+      // o primeiro token já está vencendo: a página abre logada, e a pergunta pede outro
+      const claims = Buffer.from(JSON.stringify({ email: "ana@exemplo.com", exp: Math.floor(Date.now() / 1000) + 30 })).toString("base64url");
+      let sessaoValida = true;
+      await page.route("**/api/sessao/renovar", (rota) =>
+        sessaoValida ? rota.fulfill({ json: { idToken: `x.${claims}.x` } }) : rota.fulfill({ status: 401, json: {} }),
+      );
+      await page.route("**/api/assistente/conversa", (rota) =>
+        rota.fulfill({ json: { mensagens: [{ papel: "cliente", texto: "segredo da Ana" }, { papel: "assistente", texto: "Oi, Ana!" }], atualizadoEm: "2026-12-22T10:00:00Z" } }),
+      );
+      await page.reload();
+      await page.locator(".assistente-botao").click();
+      await expect(page.locator(".assistente-msg-cliente")).toHaveText("segredo da Ana");
+      sessaoValida = false;
+      await perguntar(page, "e na sacola?");
+      await expect(page.locator(".assistente-msg-assistente").last()).toContainText("Entre de novo");
+      expect((await page.evaluate(() => sessionStorage.getItem("pijamoon_conversa"))) ?? "").not.toContain("segredo da Ana");
+      await expect(page.locator(".assistente-mensagens")).not.toContainText("segredo da Ana");
+    });
+
+    test("saiu da conta em outra aba enquanto o agente respondia: a resposta da conta é descartada", async ({ page, context }) => {
+      let responder = () => {};
+      const liberada = new Promise<void>((ok) => (responder = ok));
+      await page.route("**/api/assistente/agente", async (rota) => {
+        await liberada;
+        await rota.fulfill({ json: { resposta: "Ana, sua sacola tem 1 pijama.", fontes: [] } });
+      });
+      await logarComo(page, "ana@exemplo.com");
+      await page.reload();
+      await page.locator(".assistente-botao").click();
+      const chegou = page.waitForRequest("**/api/assistente/agente");
+      // sem o perguntar(): ele espera a resposta, que aqui só sai depois
+      await page.locator("#assistenteCampo").fill("segredo da Ana");
+      await page.locator("#assistenteCampo").press("Enter");
+      await chegou;
+
+      const outraAba = await context.newPage();
+      await outraAba.goto("/index.html");
+      await outraAba.evaluate("sairUsuario()");
+      responder();
+
+      await expect(page.locator(".assistente-msg-assistente").last()).toContainText("Seu login mudou");
+      const guardada = (await page.evaluate(() => sessionStorage.getItem("pijamoon_conversa"))) ?? "";
+      expect(guardada).not.toContain("Ana");
+      await expect(page.locator(".assistente-mensagens")).not.toContainText("Ana");
+    });
+  });
 });

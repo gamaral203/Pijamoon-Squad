@@ -55,6 +55,9 @@ export class PijamoonStack extends cdk.Stack {
   public readonly idClienteCognito: string;
   /** O id do User Pool: o login com SRP precisa dele para montar a prova da senha. */
   public readonly idUserPool: string;
+  /** O login e a consultora, que a stack do agente (agente-stack.ts) reaproveita. */
+  public readonly autenticacao: Autenticacao;
+  public readonly assistente: ServicoAssistente;
 
   constructor(scope: Construct, id: string, props?: PijamoonStackProps) {
     super(scope, id, props);
@@ -184,6 +187,7 @@ export class PijamoonStack extends cdk.Stack {
 
     // Login com Cognito: o checkout e os pedidos exigem um token válido.
     const autenticacao = new Autenticacao(this, 'Autenticacao', { api });
+    this.autenticacao = autenticacao;
     this.idClienteCognito = autenticacao.clienteSite.userPoolClientId;
     this.idUserPool = autenticacao.userPool.userPoolId;
     const authorizer = autenticacao.authorizer;
@@ -199,7 +203,7 @@ export class PijamoonStack extends cdk.Stack {
 
     // Assistente de compras com RAG: Knowledge Base do Bedrock (catálogo +
     // políticas) e o Nova Pro, num chat no site.
-    new ServicoAssistente(this, 'Assistente', { api });
+    this.assistente = new ServicoAssistente(this, 'Assistente', { api });
     // A conversa de quem está logado fica salva por conta (como o carrinho).
     const conversa = new ServicoConversa(this, 'Conversa', { api, authorizer });
 

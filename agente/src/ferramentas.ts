@@ -1,12 +1,17 @@
 /**
  * Ferramentas do agente de compras. Cada uma chama uma API da loja que já está
  * no ar (Desafios 1 e 2): o agente não tem banco próprio nem acesso direto às
- * tabelas. As rotas com login (sacola, checkout, pedidos) entram nas próximas
- * etapas, usando o token do próprio cliente.
+ * tabelas. As rotas com login (sacola, checkout, pedidos) usam o token do
+ * próprio cliente, pelo chamarLoja: ver_sacola é o modelo.
+ *
+ * Token e id do cliente nunca entram no inputSchema: quem preenche esses campos
+ * é o modelo. Ferramenta nova entra na lista "ferramentas", no fim do arquivo.
  */
 import { tool } from "@strands-agents/sdk";
 import { z } from "zod";
 import loja from "../../infra/dados/loja.json" with { type: "json" };
+import { buscarTrechos } from "../../backend/assistente/comum.mjs";
+import { chamarLoja } from "./loja.js";
 
 export const URL_LOJA = process.env.URL_LOJA ?? loja.url;
 
@@ -67,3 +72,23 @@ export const detalhesDoProduto = tool({
     return p ? { ...resumo(p), descricao: p.descricao } : { erro: `Não existe produto com o id "${id}" na loja.` };
   },
 });
+
+export const consultarPoliticas = tool({
+  name: "consultar_politicas",
+  description: "Consulta as políticas da loja: entrega, frete, trocas, devoluções, pagamento e guia de tamanhos. Devolve trechos de documentos.",
+  inputSchema: z.object({ pergunta: z.string().min(2).max(300).describe("A dúvida do cliente, em português.") }),
+  callback: async ({ pergunta }) => {
+    const trechos: { texto: string }[] = await buscarTrechos(pergunta, []);
+    return { trechos: trechos.map((t) => t.texto) };
+  },
+});
+
+export const verSacola = tool({
+  name: "ver_sacola",
+  description: "Mostra o que está na sacola do cliente logado. Só consulta, não muda nada.",
+  inputSchema: z.object({}),
+  callback: (_entrada, contexto) => chamarLoja(contexto, "GET", "/api/cart"),
+});
+
+/** As ferramentas do agente no ar. */
+export const ferramentas = [buscarProdutos, detalhesDoProduto, consultarPoliticas, verSacola];

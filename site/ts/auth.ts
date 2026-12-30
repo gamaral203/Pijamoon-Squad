@@ -21,6 +21,8 @@ interface ConfigPijamoon {
   regiao: string;
   idClienteCognito: string;
   idUserPool: string;
+  /** O agente está no ar: o chat de quem está logado fala com ele (ts/assistente.ts). */
+  agente?: boolean;
 }
 
 /** Erro devolvido pelo Cognito, com o tipo (ex.: "UsernameExistsException"). */
