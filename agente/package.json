@@ -4,7 +4,9 @@
   "type": "module",
   "description": "Desafio 3: agente de compras da Pijamoon (Strands Agents + Amazon Bedrock AgentCore)",
   "scripts": {
-    "conversar": "tsx src/conversar.ts"
+    "conversar": "tsx src/conversar.ts",
+    "build": "tsc",
+    "test": "npm run build && tsx --test testes/*.test.ts"
   },
   "dependencies": {
     "@strands-agents/sdk": "^1.30.0",
