@@ -21,9 +21,13 @@
   interface MensagemChat {
     papel: "cliente" | "assistente";
     texto: string;
+    /* só no modo agente; a conta guarda apenas papel e texto */
+    produtos?: string[];
+    confirmacao?: ConfirmacaoCompra;
+    situacao?: "aberta" | "enviando" | "feita" | "cancelada" | "incerta";
   }
 
-  const CHAVE_CONVERSA = "pijamoon_conversa";
+  let CHAVE_CONVERSA = "pijamoon_conversa";
   const MAXIMO_GUARDADO = 30;
   const BOAS_VINDAS =
     "Oi! Sou a consultora virtual da Pijamoon. Posso sugerir pijamas, ajudar com o tamanho ou tirar dúvidas sobre entrega, trocas e pagamento.";
@@ -33,6 +37,22 @@
   const AGENTE_SEM_RESPOSTA = "Não recebi a resposta. Confira sua sacola e seus pedidos antes de tentar de novo.";
   const LOGIN_MUDOU = "Seu login mudou ou venceu. Entre de novo na sua conta para continuar.";
   const SUGESTOES = ["Quero um pijama fresquinho", "Qual o frete?", "Tenho 90 de busto, qual tamanho?"];
+
+  /* Modo agente (por enquanto simulado): liga com ?agente=simulado, desliga com
+     ?agente=desligado. Sem isso, o chat é a consultora de sempre. */
+  const CHAVE_MODO = "pijamoon_agente";
+  const parametro = new URLSearchParams(window.location.search).get("agente");
+  if (parametro === "simulado") sessionStorage.setItem(CHAVE_MODO, parametro);
+  if (parametro === "desligado") sessionStorage.removeItem(CHAVE_MODO);
+  const modoAgente = sessionStorage.getItem(CHAVE_MODO) === "simulado";
+  if (modoAgente) {
+    const script = document.createElement("script");
+    script.src = "/js/agente-simulado.js";
+    document.head.appendChild(script);
+  }
+  if (modoAgente) CHAVE_CONVERSA = "pijamoon_conversa_agente";
+  const ESPERA_LONGA_MS = 6000;
+  const TEMPO_LIMITE_MS = 30000;
 
   /** De quem é a conversa: o e-mail da conta logada, ou "visitante". */
   const donoAtual = (): string => obterUsuario()?.email ?? "visitante";
@@ -56,7 +76,7 @@
     sessionStorage.setItem(CHAVE_CONVERSA, JSON.stringify({ dono: donoAtual(), mensagens: conversa.slice(-MAXIMO_GUARDADO) }));
 
   /** Logado e com o login carregado nesta página (js/auth.js): a conversa vai para o servidor. */
-  const comConta = () => obterUsuario() !== null && typeof obterTokenValido === "function";
+  const comConta = () => !modoAgente && obterUsuario() !== null && typeof obterTokenValido === "function";
 
   const comAgente = () => comConta() && configPijamoon().agente === true;
 
@@ -119,6 +139,10 @@
 
   let conversa = lerConversa();
   let esperando = false;
+  // a página recarregou no meio de uma confirmação: não dá para saber se foi
+  conversa.forEach((m) => {
+    if (m.situacao === "enviando") m.situacao = "incerta";
+  });
 
   /* ------------------------------------------------------------------ */
   /* Janela                                                              */
@@ -157,7 +181,7 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
       </form>
-      <p class="assistente-aviso">Loja fictícia de estudo. A consultora é uma IA e pode errar.</p>
+      <p class="assistente-aviso">${modoAgente ? "Modo de teste: respostas simuladas, nada é comprado." : "Loja fictícia de estudo. A consultora é uma IA e pode errar."}</p>
     </section>`;
   document.body.appendChild(raiz);
 
@@ -282,7 +306,21 @@
       ver.textContent = "ver o pijama";
       texto.append(nome, preco, ver);
       card.append(foto, texto);
-      espaco.appendChild(card);
+      if (!modoAgente) {
+        espaco.appendChild(card);
+        continue;
+      }
+      // os botões de tamanho ficam fora do link do card
+      const item = document.createElement("div");
+      const tamanhos = document.createElement("div");
+      tamanhos.className = "assistente-tamanhos";
+      for (const t of p.tamanhos ?? []) {
+        const b = criarBotao(t, () => void enviar(`Quero o ${p.nome} no tamanho ${t}`));
+        b.setAttribute("aria-label", `Tamanho ${t} de ${p.nome}`);
+        tamanhos.appendChild(b);
+      }
+      item.append(card, tamanhos);
+      espaco.appendChild(item);
     }
     if (espaco.childElementCount === 0) espaco.remove();
     lista.scrollTop = lista.scrollHeight;
@@ -295,16 +333,176 @@
     lista.appendChild(bolha);
 
     // resposta que cita pijamas: os cards entram logo abaixo dela
-    const ids = m.papel === "assistente" ? produtosCitados(m.texto) : [];
+    const ids = m.papel === "assistente" ? (m.produtos ?? produtosCitados(m.texto)) : [];
     if (ids.length > 0) {
       const espaco = document.createElement("div");
       espaco.className = "assistente-produtos";
       lista.appendChild(espaco);
       void desenharProdutos(ids, espaco);
     }
+    if (m.confirmacao) lista.appendChild(desenharConfirmacao(m));
 
     lista.scrollTop = lista.scrollHeight;
     return bolha;
+  }
+
+  function criarBotao(rotulo: string, aoClicar: () => void, classe = "chip"): HTMLButtonElement {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = classe;
+    b.textContent = rotulo;
+    b.addEventListener("click", aoClicar);
+    return b;
+  }
+
+  function linha(texto: string, classe = ""): HTMLParagraphElement {
+    const p = document.createElement("p");
+    p.className = classe;
+    p.textContent = texto;
+    return p;
+  }
+
+  /** Resumo da compra com o botão de confirmar. Só o clique confirma. */
+  function desenharConfirmacao(m: MensagemChat): HTMLElement {
+    const c = m.confirmacao!;
+    const caixa = document.createElement("div");
+    caixa.className = "assistente-confirmacao";
+    for (const i of c.itens) {
+      caixa.appendChild(linha(`${i.quantidade} × ${i.nome}, tamanho ${i.tamanho}: ${formatarPreco(i.preco * i.quantidade)}`));
+    }
+    caixa.appendChild(linha(`Total: ${formatarPreco(c.total)}`, "assistente-total"));
+
+    if (m.situacao === "aberta") {
+      caixa.append(
+        criarBotao("Confirmar compra", () => void confirmar(m), "assistente-confirmar"),
+        criarBotao("Agora não", () => {
+          m.situacao = "cancelada";
+          salvarConversa(conversa);
+          desenharTudo();
+          campo.focus();
+        }),
+      );
+    } else if (m.situacao === "enviando") {
+      caixa.appendChild(linha("Confirmando a compra…", "assistente-confirmando"));
+    } else if (m.situacao === "feita") {
+      caixa.appendChild(linha("Compra confirmada"));
+    } else if (m.situacao === "incerta") {
+      const aviso = linha("Não sei se a compra foi feita. Antes de tentar de novo, confira em ");
+      const link = document.createElement("a");
+      link.href = "/pedidos/index.html";
+      link.textContent = "Meus pedidos";
+      aviso.append(link, ".");
+      caixa.appendChild(aviso);
+    } else {
+      caixa.appendChild(linha("Este resumo não vale mais. Peça para fechar a compra de novo."));
+    }
+    return caixa;
+  }
+
+  /** Chama o agente, desistindo depois de um tempo. */
+  async function chamarAgente(pedido: PedidoAgente): Promise<RespostaAgente> {
+    let relogio = 0;
+    const limite = new Promise<never>((_, falhar) => {
+      relogio = window.setTimeout(() => falhar(new Error("tempo esgotado")), TEMPO_LIMITE_MS);
+    });
+    try {
+      // aqui o Pedro troca o simulado pela chamada ao agente real
+      return await Promise.race([chamarAgenteSimulado(pedido), limite]);
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+
+  function ocupar(ocupado: boolean): void {
+    esperando = ocupado;
+    form.classList.toggle("esperando", ocupado);
+  }
+
+  function mostrarEspera(): () => void {
+    const bolha = desenharMensagem({ papel: "assistente", texto: "Procurando no catálogo…" });
+    bolha.classList.add("assistente-digitando");
+    const relogio = window.setTimeout(() => (bolha.textContent = "Ainda estou nisso, só mais um pouco…"), ESPERA_LONGA_MS);
+    return () => {
+      clearTimeout(relogio);
+      bolha.remove();
+    };
+  }
+
+  function responder(r: RespostaAgente): void {
+    const m: MensagemChat = { papel: "assistente", texto: r.resposta, produtos: r.produtos, confirmacao: r.confirmacao };
+    if (r.confirmacao) m.situacao = "aberta";
+    conversa.push(m);
+    salvarConversa(conversa);
+    desenharMensagem(m);
+  }
+
+  /** Saiu ou trocou de conta durante a espera: nada da conta anterior fica na tela. */
+  function descartarSeLoginMudou(dono: string): boolean {
+    if (donoAtual() === dono) return false;
+    conversa = lerConversa();
+    desenharTudo();
+    desenharMensagem({ papel: "assistente", texto: LOGIN_MUDOU });
+    return true;
+  }
+
+  /** Pede a resposta do agente; se falhar, mostra o aviso com "Tentar de novo". */
+  async function perguntarAoAgente(pedido: PedidoAgente): Promise<void> {
+    ocupar(true);
+    const dono = donoAtual();
+    const parar = mostrarEspera();
+    try {
+      const r = await chamarAgente(pedido);
+      parar();
+      if (!descartarSeLoginMudou(dono)) responder(r);
+    } catch {
+      parar();
+      const aviso = document.createElement("div");
+      aviso.className = "assistente-erro";
+      aviso.setAttribute("role", "alert");
+      aviso.append(
+        linha("A resposta não chegou. Confira sua internet e tente de novo."),
+        criarBotao("Tentar de novo", () => {
+          if (esperando) return;
+          aviso.remove();
+          void perguntarAoAgente(pedido);
+        }),
+      );
+      lista.appendChild(aviso);
+      lista.scrollTop = lista.scrollHeight;
+    }
+    ocupar(false);
+    campo.focus();
+  }
+
+  async function confirmar(m: MensagemChat): Promise<void> {
+    if (esperando || m.situacao !== "aberta") return; // evita clique duplo
+    ocupar(true);
+    m.situacao = "enviando";
+    salvarConversa(conversa);
+    desenharTudo();
+    const dono = donoAtual();
+    const relogio = window.setTimeout(() => {
+      const aviso = lista.querySelector(".assistente-confirmando");
+      if (aviso) aviso.textContent = "Ainda estou nisso, só mais um pouco…";
+    }, ESPERA_LONGA_MS);
+    try {
+      const r = await chamarAgente({ mensagem: "Confirmo a compra", historico: conversa.slice(-6).map(({ papel, texto }) => ({ papel, texto })), confirmacaoId: m.confirmacao!.id });
+      if (!descartarSeLoginMudou(dono)) {
+        m.situacao = "feita";
+        desenharTudo();
+        responder(r);
+      }
+    } catch {
+      // sem repetir sozinho: a compra pode ter sido registrada
+      if (!descartarSeLoginMudou(dono)) {
+        m.situacao = "incerta";
+        salvarConversa(conversa);
+        desenharTudo();
+      }
+    }
+    clearTimeout(relogio);
+    ocupar(false);
+    campo.focus();
   }
 
   function desenharTudo(): void {
@@ -351,11 +549,23 @@
     sugestoes.replaceChildren();
 
     const dono = donoAtual();
-    const historico = conversa.slice(-6);
+    const historico = conversa.slice(-6).map(({ papel, texto }) => ({ papel, texto }));
+    // uma mensagem nova pode mudar a sacola: o resumo anterior deixa de valer
+    const tinhaResumo = conversa.some((m) => m.situacao === "aberta");
+    conversa.forEach((m) => {
+      if (m.situacao === "aberta") m.situacao = "cancelada";
+    });
+    if (tinhaResumo) desenharTudo();
     conversa.push({ papel: "cliente", texto: mensagem });
     salvarConversa(conversa);
     desenharMensagem({ papel: "cliente", texto: mensagem });
     campo.value = "";
+
+    if (modoAgente) {
+      lista.querySelectorAll(".assistente-erro").forEach((e) => e.remove());
+      await perguntarAoAgente({ mensagem, historico });
+      return;
+    }
 
     const digitando = desenharMensagem({ papel: "assistente", texto: "Procurando no catálogo…" });
     digitando.classList.add("assistente-digitando");

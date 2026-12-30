@@ -3479,3 +3479,28 @@ body.menu-aberto .assistente {
     display: none;
   }
 }
+
+/* Modo agente: tamanhos nos cards, resumo da compra e aviso de erro */
+.assistente-tamanhos { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem; }
+.assistente-tamanhos .chip { min-width: 2.75rem; }
+.assistente-confirmacao,
+.assistente-erro {
+  flex: none;
+  padding: 0.75rem;
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: var(--raio);
+  font-size: 0.88rem;
+}
+.assistente-confirmacao p,
+.assistente-erro p { margin: 0 0 0.5rem; }
+.assistente-total { font-weight: 600; color: var(--cor-texto-forte); }
+.assistente-confirmar {
+  margin-right: 0.5rem;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: var(--pilula);
+  background: var(--cor-primaria);
+  color: var(--cor-fundo);
+  font: 600 0.9rem var(--fonte-corpo);
+  cursor: pointer;
+}
