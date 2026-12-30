@@ -1,11 +1,11 @@
 /**
  * Ferramentas do agente de compras. Cada uma chama uma API da loja que já está
  * no ar (Desafios 1 e 2): o agente não tem banco próprio nem acesso direto às
- * tabelas.
+ * tabelas. As rotas com login (sacola, checkout, pedidos) usam o token do
+ * próprio cliente, pelo chamarLoja: ver_sacola é o modelo.
  *
- * Rotas privadas (sacola, checkout e pedidos) usam o ID token do próprio cliente
- * via `chamarLoja` (`contexto.invocationState.token`). Token e id do cliente
- * nunca entram no `inputSchema`.
+ * Token e id do cliente nunca entram no inputSchema: quem preenche esses campos
+ * é o modelo. Ferramenta nova entra na lista "ferramentas", no fim do arquivo.
  */
 import { tool } from "@strands-agents/sdk";
 import { z } from "zod";
@@ -129,7 +129,7 @@ const resumo = (p: Produto) => ({
 });
 
 /* ------------------------------------------------------------------ */
-/* Catálogo e busca (rotas públicas)                                   */
+/* Catálogo, busca e políticas (rotas públicas / base de conhecimento) */
 /* ------------------------------------------------------------------ */
 
 export const buscarProdutos = tool({
@@ -157,6 +157,17 @@ export const detalhesDoProduto = tool({
   callback: async ({ id }) => {
     const p = (await lerCatalogo()).get(id);
     return p ? { ...resumo(p), descricao: p.descricao } : { erro: `Não existe produto com o id "${id}" na loja.` };
+  },
+});
+
+export const consultarPoliticas = tool({
+  name: "consultar_politicas",
+  description: "Consulta as políticas da loja: entrega, frete, trocas, devoluções, pagamento e guia de tamanhos. Devolve trechos de documentos.",
+  inputSchema: z.object({ pergunta: z.string().min(2).max(300).describe("A dúvida do cliente, em português.") }),
+  callback: async ({ pergunta }) => {
+    const { buscarTrechos } = await import("../../backend/assistente/comum.mjs");
+    const trechos: { texto: string }[] = await buscarTrechos(pergunta, []);
+    return { trechos: trechos.map((t) => t.texto) };
   },
 });
 
@@ -411,10 +422,11 @@ export const consultarPedido = tool({
   },
 });
 
-/** Lista completa de ferramentas do agente de compras. */
+/** As ferramentas do agente no ar. */
 export const ferramentas = [
   buscarProdutos,
   detalhesDoProduto,
+  consultarPoliticas,
   verSacola,
   adicionarASacola,
   alterarQuantidadeSacola,

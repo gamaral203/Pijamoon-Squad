@@ -80,7 +80,7 @@ Depois do workshop de 23/12/2026, eu criei um **agente de QA** (Hermes Agent) e 
 
 ![Diagrama de arquitetura da Pijamoon na AWS](docs/arquitetura.png)
 
-O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code.
+O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code. O agente do Desafio 3, que ainda não foi publicado, tem um [diagrama próprio](#️-desafio-3-agente-com-ferramentas-na-conta-do-cliente).
 
 - **Site:** CloudFront na frente de um S3 privado (OAC), com páginas estáticas de produto para GEO (sitemap e `llms.txt`) e o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
 - **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica (Nova Pro + Titan v2 no Bedrock), checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho. O login usa SRP e a sessão fica em cookie HttpOnly.
@@ -590,6 +590,54 @@ Legenda: ✅ atendeu · ⚠️ atendeu em parte · ❌ não atendeu · ⏳ não 
 - **Aceito como está:** um emoji 😞 na resposta sobre erro de compra (7), que o prompt proíbe. O conteúdo da resposta está todo certo, e é uma falha pequena de tom, então o teste conta como ✅; o modelo nem sempre segue essa regra.
 - **Para uma próxima rodada:** os testes 8, 9 e 10 e os critérios do prompt que não foram cobertos (tamanho pelas medidas, estoque, desconto, frete, troca e cliente grosseiro).
 
+### 🛍️ Desafio 3: agente com ferramentas, na conta do cliente
+
+Para quem está logado, o chat passa a falar com um agente ([Strands](https://strandsagents.com)) no **Amazon Bedrock AgentCore Runtime**, com ferramentas que agem na conta do cliente. O visitante continua com a consultora do Desafio 2.
+
+```mermaid
+flowchart LR
+  site["Site<br/>(cliente logado)"] -->|"POST /api/assistente/agente<br/>+ ID token"| api["API Gateway<br/>confere o token"]
+  api --> ponte["Lambda<br/>assistente-agente"]
+  ponte -->|mesmo token| runtime["AgentCore Runtime<br/>confere o token de novo"]
+  runtime -->|limite diário| cota[("DynamoDB<br/>cota diária")]
+  runtime -->|conversa, sem o token| nova["Bedrock<br/>Nova Pro"]
+  runtime -->|consultar_politicas| kb["Bedrock<br/>Knowledge Base"]
+  runtime -->|"ver_sacola<br/>+ mesmo token"| loja["API da loja"]
+  runtime -->|"buscar_produtos<br/>detalhes_do_produto"| loja
+```
+
+- **O login vai junto.** O chat manda o mesmo ID token das outras chamadas. O API Gateway confere, o Runtime confere de novo, e as ferramentas com login usam esse token na API da loja.
+- **O modelo nunca vê o token.** Ele fica no `invocationState` do Strands, que só o código das ferramentas lê.
+- **Limite diário:** o mesmo contador da consultora (50 conversas por dia, somadas). A conta é feita dentro do agente, para valer também para quem chamar o Runtime direto com o próprio token.
+- **Sem repetição automática:** se a resposta se perde, o chat pede para conferir a sacola e os pedidos, porque o agente pode já ter agido.
+- **Menor privilégio:** a role do agente não acessa as tabelas de sacola e pedidos. Ele só chega a elas pela API, com o token do cliente.
+- **Stack própria (`PijamoonD3Agente`):** se a conta barrar o AgentCore, a loja continua implantando.
+
+**Ferramentas prontas:** `buscar_produtos`, `detalhes_do_produto`, `consultar_politicas` e `ver_sacola`.
+
+**Estado:** testado só com a AWS simulada. Ainda não foi publicado, e o chat não o usa (`agenteLigado: false` em `infra/cdk.json`).
+
+**Para ligar:**
+
+1. Implantar à mão, com o administrador da conta: `npx cdk deploy PijamoonD3Agente --profile desafio -c emailAlertas=<e-mail>`. É aqui que se descobre se a conta libera o AgentCore.
+2. Mudar `agenteLigado` para `true` no `infra/cdk.json` e abrir um pull request. O deploy do site liga o chat.
+3. Testar no ar com um login real e medir o tempo de resposta (a Lambda espera até 27 s).
+
+**Atenção:** o deploy automático não inclui a `PijamoonD3Agente`. Enquanto for assim, toda mudança em `agente/` precisa do passo 1 de novo, ou a versão no ar fica desatualizada. Depois da primeira publicação, vale incluir a stack no `deploy.yaml`.
+
+**Antes do passo 2, faltam** o prompt final (o de `agente/src/prompt.ts` é provisório) e as ferramentas de mudar a sacola, fechar a compra e consultar o pedido.
+
+**Ferramenta nova** entra em [`agente/src/ferramentas.ts`](agente/src/ferramentas.ts), na lista `ferramentas`. A `ver_sacola` serve de modelo para as que usam login:
+
+```ts
+export const verSacola = tool({
+  name: "ver_sacola",
+  description: "Mostra o que está na sacola do cliente logado. Só consulta, não muda nada.",
+  inputSchema: z.object({}), // nunca o token nem o id do cliente: quem preenche é o modelo
+  callback: (_entrada, contexto) => chamarLoja(contexto, "GET", "/api/cart"),
+});
+```
+
 ## Estrutura
 
 ```
@@ -599,7 +647,9 @@ site/       front headless: HTML, CSS e TypeScript (compilado com tsc),
             que geram o GEO e as miniaturas (site/scripts/)
 backend/    código das Lambdas: catalogo, busca, checkout, pedidos-processa,
             pedidos-consulta, mensagens-gera, mensagens-consulta, carrinho,
-            sessao, assistente (com o prompt do agente), conversa e disjuntor
+            sessao, assistente (com o prompt da consultora), assistente-agente
+            (a ponte para o agente), conversa e disjuntor
+agente/     o agente de compras (Strands, TypeScript), empacotado com esbuild
 infra/      AWS CDK em TypeScript, com testes (jest):
               dados/          catálogo (produtos.json) e a proposta do Bedrock
               conhecimento/   políticas fictícias da loja, para a consultora
@@ -607,6 +657,7 @@ infra/      AWS CDK em TypeScript, com testes (jest):
               PijamoonD3Stack   back-end: API, catálogo, busca, checkout, pedidos,
                               mensagens, carrinho, assistente (Knowledge Base),
                               conversa, Cognito e alarmes
+              PijamoonD3Agente  o agente no AgentCore e a rota dele na API
               PijamoonD3Site    hospedagem no CloudFront, com o disjuntor de custo
               PijamoonD3CiCd    role do GitHub Actions via OIDC
 docs/       diagrama de arquitetura (draw.io e PNG)
@@ -621,6 +672,7 @@ docs/       diagrama de arquitetura (draw.io e PNG)
 cd site && npm ci && npm run build     # compila site/ts/ para site/js/
 npx playwright install chromium        # uma vez: o navegador dos testes
 npm run test:front                     # testes do front (sem AWS: a API é simulada)
+cd ../agente && npm ci && npm test     # empacota e testa o agente (a AWS é simulada)
 cd ../infra && npm ci && npm test      # testes da infra e das Lambdas
 npx cdk synth                          # gera os templates do CloudFormation
 ```
@@ -658,6 +710,8 @@ O bootstrap cria o bucket e as roles que o CDK usa para implantar (stack `CDKToo
 ```bash
 npm --prefix ../site ci
 npm --prefix ../site run build
+npm --prefix ../agente ci
+npm --prefix ../agente run build       # o CDK lê agente/dist mesmo sem implantar o agente
 npx cdk deploy PijamoonD3Stack PijamoonD3Site --profile desafio -c emailAlertas=<e-mail>
 ```
 
@@ -697,6 +751,7 @@ A partir daí, cada merge na `main` roda os testes e implanta `PijamoonD3Stack` 
 
 ```bash
 cd infra
+npx cdk destroy PijamoonD3Agente --profile desafio                 # o agente, se estiver no ar
 npx cdk destroy PijamoonD3Site PijamoonD3Stack --profile desafio   # a loja
 npx cdk destroy PijamoonD3CiCd --profile desafio                 # o deploy pelo GitHub
 ```

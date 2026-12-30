@@ -9,6 +9,7 @@
 import * as cdk from 'aws-cdk-lib/core';
 import { PijamoonStack } from '../lib/pijamoon-stack';
 import { SiteStack } from '../lib/site-stack';
+import { AgenteStack } from '../lib/agente-stack';
 import { aplicarTagsDeCusto } from '../lib/regras';
 import { CiCdStack } from '../lib/cicd-stack';
 
@@ -43,6 +44,14 @@ const backend = new PijamoonStack(app, `${PREFIXO}Stack`, {
   description: 'Pijamoon: back-end serverless orientado a eventos (Desafio 3)',
 });
 
+// O agente de compras no AgentCore. Fora do deploy automático até o primeiro
+// deploy à mão confirmar que a conta libera o serviço (ver o README).
+new AgenteStack(app, `${PREFIXO}Agente`, {
+  env,
+  backend,
+  description: 'Pijamoon (Desafio 3): agente de compras no Bedrock AgentCore',
+});
+
 // Hospedagem do site com CloudFront + S3 privado (OAC),
 // com o disjuntor que tira o site do ar se o tráfego disparar.
 new SiteStack(app, `${PREFIXO}Site`, {
@@ -51,6 +60,8 @@ new SiteStack(app, `${PREFIXO}Site`, {
   idClienteCognito: backend.idClienteCognito,
   idUserPool: backend.idUserPool,
   emailAlertas,
+  // true só depois de a PijamoonD3Agente estar no ar: o chat passa a usá-la
+  agenteLigado: String(app.node.tryGetContext('agenteLigado')) === 'true',
   // false enquanto a SCP da academia bloquear o CloudFront (ver lib/site-stack.ts)
   cloudfrontLiberado: String(app.node.tryGetContext("cloudfrontLiberado")) === "true",
   description: 'Pijamoon (Desafio 3): hospedagem do site no CloudFront + S3, com disjuntor de tráfego',

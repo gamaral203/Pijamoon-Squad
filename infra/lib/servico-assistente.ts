@@ -156,6 +156,9 @@ export interface ServicoAssistenteProps {
  */
 export class ServicoAssistente extends Construct {
   public readonly idBaseDeConhecimento: string;
+  public readonly arnBaseDeConhecimento: string;
+  /** O contador diário, que o agente de compras (agente-stack.ts) também usa. */
+  public readonly tabela: dynamodb.TableV2;
 
   constructor(escopo: Construct, id: string, props: ServicoAssistenteProps) {
     super(escopo, id);
@@ -242,6 +245,7 @@ export class ServicoAssistente extends Construct {
     // a política do papel precisa existir antes de a base tentar usá-lo
     base.node.addDependency(papelBase);
     this.idBaseDeConhecimento = base.attrKnowledgeBaseId;
+    this.arnBaseDeConhecimento = base.attrKnowledgeBaseArn;
 
     const fonte = new bedrock.CfnDataSource(this, 'FonteDocumentos', {
       knowledgeBaseId: base.attrKnowledgeBaseId,
@@ -306,6 +310,7 @@ export class ServicoAssistente extends Construct {
       },
     });
     tabela.grantReadWriteData(funcao);
+    this.tabela = tabela;
     funcao.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock:Retrieve'], resources: [base.attrKnowledgeBaseArn] }));
     funcao.addToRolePolicy(
       new iam.PolicyStatement({

@@ -183,6 +183,7 @@ describe("exportação e contrato de segurança das ferramentas", () => {
     assert.deepEqual(nomes, [
       "buscar_produtos",
       "detalhes_do_produto",
+      "consultar_politicas",
       "ver_sacola",
       "adicionar_a_sacola",
       "alterar_quantidade_sacola",

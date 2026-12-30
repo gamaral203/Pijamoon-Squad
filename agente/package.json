@@ -5,15 +5,20 @@
   "description": "Desafio 3: agente de compras da Pijamoon (Strands Agents + Amazon Bedrock AgentCore)",
   "scripts": {
     "conversar": "tsx src/conversar.ts",
-    "build": "tsc",
-    "test": "npm run build && tsx --test testes/*.test.ts"
+    "build": "tsc && node build.mjs",
+    "test": "npm run build && node --test testes/*.test.mjs && tsx --test testes/*.test.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.1199.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1199.0",
+    "@aws-sdk/client-dynamodb": "^3.1199.0",
+    "@aws-sdk/lib-dynamodb": "^3.1199.0",
     "@strands-agents/sdk": "^1.30.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.18",
     "typescript": "^7.1.2"
   }

@@ -1,12 +1,8 @@
 /**
- * Helper HTTP autenticado para chamar as rotas privadas da API da loja
- * (sacola, checkout e pedidos) em nome do cliente logado.
+ * Chama as rotas com login da API da loja em nome do cliente. É por aqui que
+ * as ferramentas usam o token, sem que ele vire parâmetro (o modelo veria) ou log.
  *
- * O ID token do Cognito vem de `contexto.invocationState.token`, nunca do
- * `inputSchema` ou do prompt do modelo, e nunca vai para os logs.
- *
- * Sem retry automático: repetir chamadas de escrita (ex.: POST /api/checkout)
- * poderia criar pedidos duplicados.
+ * Não repete chamadas sozinha: cada POST /api/checkout cria um pedido novo.
  */
 import type { ToolContext } from "@strands-agents/sdk";
 import loja from "../../infra/dados/loja.json" with { type: "json" };

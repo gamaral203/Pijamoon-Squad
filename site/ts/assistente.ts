@@ -4,7 +4,8 @@
  *
  * O site só desenha a conversa: quem responde é a API (POST /api/assistente),
  * que busca no catálogo e nas políticas (Knowledge Base do Bedrock) e pergunta
- * ao modelo.
+ * ao modelo. Quem está logado fala com o agente (POST /api/assistente/agente),
+ * que age na conta: vai junto o mesmo ID token das outras chamadas.
  *
  * Onde a conversa fica (cada pessoa vê só a sua):
  * - visitante: só no sessionStorage desta aba, e some ao fechar a aba;
@@ -28,6 +29,9 @@
     "Oi! Sou a consultora virtual da Pijamoon. Posso sugerir pijamas, ajudar com o tamanho ou tirar dúvidas sobre entrega, trocas e pagamento.";
   /** Frases que a pílula vai "digitando" para mostrar o que dá para perguntar. */
   const EXEMPLOS = ["pijama pra dar de presente", "qual o frete?", "qual tamanho eu uso?", "pijama fresquinho pro verão"];
+  /** O agente pode ter mexido na sacola antes de a resposta se perder. */
+  const AGENTE_SEM_RESPOSTA = "Não recebi a resposta. Confira sua sacola e seus pedidos antes de tentar de novo.";
+  const LOGIN_MUDOU = "Seu login mudou ou venceu. Entre de novo na sua conta para continuar.";
   const SUGESTOES = ["Quero um pijama fresquinho", "Qual o frete?", "Tenho 90 de busto, qual tamanho?"];
 
   /** De quem é a conversa: o e-mail da conta logada, ou "visitante". */
@@ -53,6 +57,29 @@
 
   /** Logado e com o login carregado nesta página (js/auth.js): a conversa vai para o servidor. */
   const comConta = () => obterUsuario() !== null && typeof obterTokenValido === "function";
+
+  const comAgente = () => comConta() && configPijamoon().agente === true;
+
+  /** Manda a mensagem e devolve o texto a mostrar. */
+  async function perguntar(mensagem: string, historico: MensagemChat[], agente: boolean): Promise<string> {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (agente) {
+      const token = await obterTokenValido();
+      if (!token) return "Não consegui confirmar seu login. Entre de novo na sua conta para continuar.";
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const r = await fetch(agente ? "/api/assistente/agente" : "/api/assistente", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ mensagem, historico }),
+    });
+    const corpo = await r.json().catch(() => ({}));
+    if (r.status === 429) return "Muitas mensagens seguidas. Espere um instante e tente de novo.";
+    if (r.status === 401) return "Seu login venceu. Entre de novo para continuar a conversa.";
+    if (typeof corpo.resposta === "string") return corpo.resposta;
+    if (typeof corpo.erro === "string") return corpo.erro;
+    return agente ? AGENTE_SEM_RESPOSTA : "Não consegui responder agora. Tente de novo em instantes.";
+  }
 
   /** Traz a conversa da conta (a do servidor vale, como no carrinho salvo). */
   async function carregarDaConta(): Promise<void> {
@@ -323,6 +350,7 @@
     form.classList.add("esperando");
     sugestoes.replaceChildren();
 
+    const dono = donoAtual();
     const historico = conversa.slice(-6);
     conversa.push({ papel: "cliente", texto: mensagem });
     salvarConversa(conversa);
@@ -332,26 +360,27 @@
     const digitando = desenharMensagem({ papel: "assistente", texto: "Procurando no catálogo…" });
     digitando.classList.add("assistente-digitando");
 
-    let resposta = "Não consegui responder agora. Tente de novo em instantes.";
+    const agente = comAgente();
+    let resposta: string;
     try {
-      const r = await fetch("/api/assistente", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mensagem, historico }),
-      });
-      const corpo = await r.json().catch(() => ({}));
-      if (r.status === 429) resposta = "Muitas mensagens seguidas. Espere um instante e tente de novo.";
-      else if (typeof corpo.resposta === "string") resposta = corpo.resposta;
-      else if (typeof corpo.erro === "string") resposta = corpo.erro;
+      resposta = await perguntar(mensagem, historico, agente);
     } catch {
-      resposta = "Sem conexão com a loja agora. Confira sua internet e tente de novo.";
+      resposta = agente ? AGENTE_SEM_RESPOSTA : "Sem conexão com a loja agora. Confira sua internet e tente de novo.";
     }
 
     digitando.remove();
-    conversa.push({ papel: "assistente", texto: resposta });
-    salvarConversa(conversa);
-    void guardarNaConta();
-    desenharMensagem({ papel: "assistente", texto: resposta });
+    if (donoAtual() === dono) {
+      conversa.push({ papel: "assistente", texto: resposta });
+      salvarConversa(conversa);
+      void guardarNaConta();
+      desenharMensagem({ papel: "assistente", texto: resposta });
+    } else {
+      // saiu, trocou de conta ou o login venceu no meio: nada da conta anterior
+      // fica na tela, na aba ou na conta de quem entrou
+      conversa = lerConversa();
+      desenharTudo();
+      desenharMensagem({ papel: "assistente", texto: LOGIN_MUDOU });
+    }
     esperando = false;
     form.classList.remove("esperando");
     campo.focus();
