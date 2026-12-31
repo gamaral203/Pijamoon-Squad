@@ -160,7 +160,7 @@ test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () 
   async function perguntar(page: import("@playwright/test").Page, texto: string) {
     await page.locator("#assistenteCampo").fill(texto);
     await page.locator("#assistenteCampo").press("Enter");
-    await expect(page.locator(".assistente-msg-assistente").last()).not.toHaveText("Procurando no catálogo…");
+    await expect(page.locator(".assistente-msg-assistente").last()).not.toHaveText(/^(Procurando no catálogo|Um instante)…$/);
   }
 
   test.beforeEach(async ({ page }) => {
@@ -254,6 +254,7 @@ test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () 
     test("logado fala com o agente, com o token", async ({ page }) => {
       const autorizacoes: (string | undefined)[] = [];
       await page.route("**/api/assistente/agente", (rota) => {
+        if (rota.request().postData() === '{"aquecer":true}') return rota.fulfill({ json: { resposta: "" } });
         autorizacoes.push(rota.request().headers()["authorization"]);
         return rota.fulfill({ json: { resposta: "Sua sacola tem 1 pijama.", fontes: [] } });
       });
@@ -265,6 +266,31 @@ test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () 
       expect(autorizacoes).toHaveLength(1);
       const claims = JSON.parse(Buffer.from(autorizacoes[0]!.split(".")[1], "base64url").toString());
       expect(claims.email).toBe("ana@exemplo.com");
+    });
+
+    test("Pix simulado: QR Code que a câmera lê, e o botão marca como pago uma vez", async ({ page }) => {
+      const erros = vigiarErros(page);
+      const mensagens: string[] = [];
+      await page.route("**/api/assistente/agente", (rota) => {
+        const { mensagem } = rota.request().postDataJSON();
+        if (mensagem) mensagens.push(mensagem);
+        const resposta = !mensagem ? "" : mensagem === "Já paguei" ? "Pagamento recebido (simulação). Compra feita!\n\n**Número do pedido:** 3f2b8c1e" : "Pix gerado!\n\n**Código:** PIX-SIMULADO-1A2B3C4D";
+        return rota.fulfill({ json: { resposta } });
+      });
+      await logarComo(page, "ana@exemplo.com");
+      await page.reload();
+      await page.locator(".assistente-botao").click();
+      await perguntar(page, "sim");
+      const qr = page.locator(".assistente-pix-qr svg");
+      await expect(qr).toBeVisible();
+      const { violations } = await new AxeBuilder({ page }).include(".assistente-painel").analyze();
+      expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+      await page.getByRole("button", { name: "Já paguei" }).click();
+      await expect(page.locator(".assistente-msg-assistente").last()).toContainText("Compra feita!");
+      await expect(page.getByRole("button", { name: "Já paguei" })).toHaveCount(0);
+      expect(mensagens).toEqual(["sim", "Já paguei"]);
+      expect(erros).toEqual([]);
     });
 
     test("visitante continua na consultora sem agente", async ({ page }) => {
@@ -299,13 +325,14 @@ test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () 
       let responder = () => {};
       const liberada = new Promise<void>((ok) => (responder = ok));
       await page.route("**/api/assistente/agente", async (rota) => {
+        if (rota.request().postData() === '{"aquecer":true}') return rota.fulfill({ json: { resposta: "" } });
         await liberada;
         await rota.fulfill({ json: { resposta: "Ana, sua sacola tem 1 pijama.", fontes: [] } });
       });
       await logarComo(page, "ana@exemplo.com");
       await page.reload();
       await page.locator(".assistente-botao").click();
-      const chegou = page.waitForRequest("**/api/assistente/agente");
+      const chegou = page.waitForRequest((r) => r.url().endsWith("/api/assistente/agente") && !!r.postData()?.includes("segredo da Ana"));
       // sem o perguntar(): ele espera a resposta, que aqui só sai depois
       await page.locator("#assistenteCampo").fill("segredo da Ana");
       await page.locator("#assistenteCampo").press("Enter");

@@ -84,6 +84,35 @@ export function acharInvencoes(resposta: string, produtos: ReadonlyMap<string, P
   return [...invencoes];
 }
 
+/** "- Pijama X: R$ ..." sem link ganha o link: é por ele que o chat mostra a foto. */
+export const porLinks = (resposta: string, produtos: ReadonlyMap<string, Produto>): string =>
+  [...produtos.values()].reduce(
+    (texto, p) => (texto.includes(`/produto/${p.id}.html`) ? texto : texto.replace(new RegExp(`^(\\s*(?:-|\\d\\.)\\s+)(\\*{0,2})${p.nome}\\2(?=:)`, "m"), `$1[${p.nome}](${urlLoja()}/produto/${p.id}.html)`)),
+    resposta,
+  );
+
+/** As ferramentas que o modelo chamou nestas mensagens. */
+export const ferramentasChamadas = (mensagens: readonly Message[]): string[] => mensagens.flatMap((m) => m.content.flatMap((b) => (b.type === "toolUseBlock" ? b.name : [])));
+
+export const mudaSacola = (nome: string) => /^(adicionar|alterar|remover)_/.test(nome);
+
+/**
+ * O modelo diz que mexeu na sacola, ou que "houve um erro", sem ter chamado
+ * ferramenta: costuma imitar uma resposta antiga da conversa. Devolve null se está tudo certo.
+ */
+export function acharAcaoFalsa(resposta: string, chamadas: string[], resultados: unknown[]): string | null {
+  const disseErro = /(houve|ocorreu|deu|tive) (um |algum )?(erro|problema)/i.test(resposta);
+  if (disseErro && !/erro|error|NÃO feita/i.test(JSON.stringify(resultados))) return "erro que não aconteceu";
+  const disseQueMudou = /\b(foi|foram) (adicionad|removid|colocad|retirad|alterad)|\b(adicionei|removi|coloquei|retirei|alterei)\b/i.test(resposta) && /sacola/i.test(resposta);
+  if (disseQueMudou && !chamadas.some((c) => mudaSacola(c) || c === "finalizar_compra")) return "mudança na sacola que não foi feita";
+  return null;
+}
+
+/** O recado quando ele disse que fez, ou que falhou, sem tentar. */
+export const PEDIR_ACAO =
+  "[Aviso do sistema, não do cliente] Sua última resposta não foi enviada: você não chamou nenhuma ferramenta, então nada deu errado e nada foi mudado. Ignore os erros antigos da conversa. " +
+  "Faça agora o que o cliente pediu na última mensagem dele, com as ferramentas (comece por ver_sacola se for sobre a sacola), e conte o resultado sem mencionar este aviso.";
+
 /** O recado para o modelo escrever a resposta de novo. */
 export const pedirCorrecao = (invencoes: string[]) =>
   `[Aviso do sistema, não do cliente] Sua última resposta não foi enviada, porque tem dados errados ou não confirmados: ${invencoes.join("; ")}. ` +
@@ -101,7 +130,7 @@ export function respostaSegura(resultados: unknown[], fechandoCompra = false): s
   const pedido = objetos.findLast((r) => typeof r.pedidoId === "string" && typeof r.total === "number" && r.encontrado === undefined);
   if (pedido) return `Sua compra foi feita! Número do pedido: ${pedido.pedidoId}. Total dos produtos: ${reais(pedido.total as number)}.`;
 
-  if (fechandoCompra) return "Para montar o resumo da compra, me confirme em uma mensagem só: o CEP (8 números), o número da casa e se o pagamento é Pix ou cartão.";
+  if (fechandoCompra) return "Para montar o resumo da compra, me mande em uma mensagem só o endereço de entrega (CEP, rua, número, complemento se tiver, e bairro) e se o pagamento é Pix ou cartão.";
 
   const achados = (objetos.findLast((r) => Array.isArray(r.produtos) && r.produtos.length)?.produtos ?? []) as { nome: string; preco: number; link: string }[];
   if (achados.length) {

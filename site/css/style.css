@@ -3504,3 +3504,5 @@ body.menu-aberto .assistente {
   font: 600 0.9rem var(--fonte-corpo);
   cursor: pointer;
 }
+.assistente-pix-qr { width: 180px; height: 180px; margin: 0 0 0.75rem; }
+.assistente-pix-qr svg { display: block; width: 100%; height: 100%; border-radius: var(--raio-p); }

@@ -5,11 +5,11 @@
  * conseguiria chamar o Runtime direto, sem passar pela Lambda. É o mesmo
  * contador da consultora.
  */
-import { Agent, BedrockModel, type Message } from "@strands-agents/sdk";
+import { AfterToolCallEvent, Agent, BedrockModel, type JSONValue, type Message, type MessageData, type ToolContext } from "@strands-agents/sdk";
 import { reservarVagaDoDia, RESPOSTA_LIMITE } from "../../backend/assistente/comum.mjs";
 import { consultarCep } from "./cep.js";
 import { acharResumo, escreverResumo, problemaNaCompra, travarCompra } from "./confirmacao.js";
-import { acharInvencoes, PEDIR_RESUMO, pedirCorrecao, respostaSegura, resultadosDasFerramentas } from "./conferencia.js";
+import { acharAcaoFalsa, acharInvencoes, ferramentasChamadas, mudaSacola, PEDIR_ACAO, PEDIR_RESUMO, pedirCorrecao, porLinks, respostaSegura, resultadosDasFerramentas } from "./conferencia.js";
 import { buscarProdutos, consultarPoliticas, detalhesDoProduto, ferramentas, finalizarCompra, lerCatalogo, listarPedidos, verSacola } from "./ferramentas.js";
 import { chamarFinalizar, fecharSeConfirmou } from "./fechamento.js";
 import { PROMPT_PROVISORIO } from "./prompt.js";
@@ -35,6 +35,29 @@ const modelo = new BedrockModel({
   temperature: 0.3,
   stream: false, // a resposta vai inteira para o site
 });
+
+const FALA_DE_PRODUTO = /\bp\w{1,3}jama|camisola|conjunto|baby ?doll|presente|fresqu|fresc|quentinh|verao|inverno|calor|\bfrio\b/;
+const OUTRO_ASSUNTO = /frete|entrega|\bcep\b|troca|devol|reembols|cancel|pedido|remov|\btir[ae]|pagar|pagamento|\bpix\b|cartao|boleto|parcel|desconto|cupom|instruc/;
+
+/**
+ * Pedido de produto: o código já busca e entrega o resultado como se o modelo
+ * tivesse pedido. Poupa uma ida ao modelo (1 a 2 s), e ele não responde de memória,
+ * o que obrigaria a corrigir a resposta. Falhou? O modelo busca sozinho.
+ */
+async function buscarAntes(mensagem: string): Promise<MessageData[]> {
+  const texto = mensagem.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (!FALA_DE_PRODUTO.test(texto) || OUTRO_ASSUNTO.test(texto)) return [];
+  const pedido = mensagem.slice(0, 100);
+  const achado = await buscarProdutos.invoke({ pedido }).catch(() => null);
+  if (!achado || "erro" in achado) return [];
+  return [
+    { role: "assistant", content: [{ toolUse: { name: buscarProdutos.name, toolUseId: "busca-antecipada", input: { pedido } } }] },
+    { role: "user", content: [{ toolResult: { toolUseId: "busca-antecipada", status: "success", content: [{ json: achado as unknown as JSONValue }] } }] },
+  ];
+}
+
+/** Pedido que muda a sacola junto com o endereço: "coloca mais uma e fecha no Pix". */
+const MEXE_NA_SACOLA = /pijama|camisola|conjunto|tamanho|mud[ae]|troc|tir[ae]|remov|coloc|adicion|\bmais\b/i;
 
 /** O Nova às vezes escreve o raciocínio entre <thinking>: o cliente não deve ver. */
 const limparResposta = (texto: string) => texto.replace(/<thinking>[\s\S]*?(<\/thinking>|$)/g, "").replace(/<\/?response>/g, "").trim();
@@ -64,25 +87,38 @@ export async function responder(entrada: Entrada, token: string, prompt = PROMPT
     printer: false,
   });
   travarCompra(agente, entrada.historico, entrada.mensagem);
-  const resultado = await agente.invoke(entrada.mensagem, {
+  // o resumo é escrito pelo código: com os dados em mãos, o modelo para e poupa até três idas
+  let resumo: ReturnType<typeof acharResumo>;
+  agente.addHook(AfterToolCallEvent, async (evento) => {
+    const devolvido = evento.result.content.map((c) => (c.type === "jsonBlock" ? c.json : null));
+    if (evento.toolUse.name === "finalizar_compra") resumo = acharResumo(devolvido);
+    // se a mensagem também mexe na sacola, o modelo precisa terminar isso antes
+    else if (evento.toolUse.name === "consultar_cep" && !MEXE_NA_SACOLA.test(entrada.mensagem)) resumo = await montarResumo(devolvido, entrada, token);
+    if (resumo) agente.cancel({ message: "Resumo pronto.", afterCurrentTools: true });
+  });
+  const resultado = await agente.invoke([{ role: "user", content: [{ text: entrada.mensagem }] }, ...(await buscarAntes(entrada.mensagem))], {
     invocationState: { token }, // só as ferramentas leem; não entra na conversa com o modelo
     limits: { turns: MAXIMO_DE_VOLTAS },
   });
 
   let resposta = limparResposta(resultado.toString());
-  if (!resposta) throw new Error(`Resposta vazia do modelo (${resultado.stopReason})`);
+  if (!resposta && !resumo) throw new Error(`Resposta vazia do modelo (${resultado.stopReason})`);
 
   // Produto, link ou preço que não existe não chega ao cliente: o modelo tem
   // uma chance de corrigir e, se não corrigir, o código responde.
   const conversa = [...entrada.historico.map((m) => m.texto), entrada.mensagem].join("\n");
-  const conferir = async (texto: string, mensagens: Message[]) =>
+  const conferir = async (texto: string, mensagens: Message[]) => {
+    const resultados = resultadosDasFerramentas(mensagens);
+    const acaoFalsa = acharAcaoFalsa(texto, ferramentasChamadas(mensagens), resultados);
     // sem catálogo, só passa o que as ferramentas devolveram
-    acharInvencoes(texto, await lerCatalogo().catch(() => new Map()), resultadosDasFerramentas(mensagens), conversa);
+    return [...(acaoFalsa ? [acaoFalsa] : []), ...acharInvencoes(texto, await lerCatalogo().catch(() => new Map()), resultados, conversa)];
+  };
   let mensagens = agente.messages.slice(entrada.historico.length);
   // com o resumo da ferramenta em mãos, quem escreve é o código (lá embaixo): não há o que conferir
-  const invencoes = acharResumo(resultadosDasFerramentas(mensagens)) ? [] : await conferir(resposta, mensagens);
+  const invencoes = resumo ? [] : await conferir(resposta, mensagens);
   let correcao: "nenhuma" | "modelo" | "codigo" = "nenhuma";
-  let resumo: ReturnType<typeof acharResumo>;
+  // nada mudou ainda, então o modelo pode agir de verdade na correção, sem risco de repetir
+  const faltouAgir = invencoes.some((i) => /não aconteceu|não foi feita/.test(i)) && !ferramentasChamadas(mensagens).some(mudaSacola);
   const faltouResumo = invencoes.some((i) => /resumo/.test(i));
   if (faltouResumo) {
     resumo = await montarResumo(resultadosDasFerramentas(mensagens), entrada, token);
@@ -92,9 +128,9 @@ export async function responder(entrada: Entrada, token: string, prompt = PROMPT
     correcao = "codigo";
     if (Date.now() - inicio < TEMPO_PARA_CORRIGIR_MS) {
       try {
-        const revisor = new Agent({ model: modelo, systemPrompt: prompt, tools: faltouResumo ? [consultarCep, finalizarCompra] : SO_CONSULTA, messages: [...agente.messages], toolExecutor: "sequential", printer: false });
+        const revisor = new Agent({ model: modelo, systemPrompt: prompt, tools: faltouResumo ? [consultarCep, finalizarCompra] : faltouAgir ? [...ferramentas, consultarCep] : SO_CONSULTA, messages: [...agente.messages], toolExecutor: "sequential", printer: false });
         travarCompra(revisor, entrada.historico, entrada.mensagem, false);
-        const nova = limparResposta((await revisor.invoke(faltouResumo ? PEDIR_RESUMO : pedirCorrecao(invencoes), { invocationState: { token }, limits: { turns: 3 } })).toString());
+        const nova = limparResposta((await revisor.invoke(faltouResumo ? PEDIR_RESUMO : faltouAgir ? PEDIR_ACAO : pedirCorrecao(invencoes), { invocationState: { token }, limits: { turns: 3 } })).toString());
         mensagens = revisor.messages.slice(entrada.historico.length);
         // com o resumo da ferramenta em mãos, quem escreve é o código (logo abaixo)
         if (nova && (acharResumo(resultadosDasFerramentas(mensagens)) || !(await conferir(nova, mensagens)).length)) {
@@ -109,7 +145,7 @@ export async function responder(entrada: Entrada, token: string, prompt = PROMPT
       const resultados = resultadosDasFerramentas(mensagens);
       // o modelo nem buscou: o código busca com as palavras do cliente
       if (!resultados.length) resultados.push(await buscarProdutos.invoke({ pedido: entrada.mensagem.slice(0, 100) }).catch(() => null));
-      resposta = respostaSegura(resultados, invencoes.some((i) => /resumo|campo sem|nenhum pedido/.test(i)));
+      resposta = faltouAgir ? await dizerSacola(token) : respostaSegura(resultados, invencoes.some((i) => /resumo|campo sem|nenhum pedido/.test(i)));
     }
   }
   // o resumo da compra é escrito pelo código, com os dados da ferramenta
@@ -117,6 +153,7 @@ export async function responder(entrada: Entrada, token: string, prompt = PROMPT
   resumo ??= acharResumo(resultados);
   const comprou = resultados.some((r) => typeof (r as { pedidoId?: unknown } | null)?.pedidoId === "string");
   if (resumo && !comprou) resposta = escreverResumo(resumo);
+  else resposta = porLinks(resposta, await lerCatalogo().catch(() => new Map()));
 
   console.log(JSON.stringify({ tempoTotalMs: Date.now() - inicio, parada: resultado.stopReason, invencoes: invencoes.length, correcao }));
   return { resposta, mensagens, invencoes, correcao };
@@ -133,5 +170,16 @@ async function montarResumo(resultados: unknown[], { historico, mensagem }: Entr
   } catch (erro) {
     console.error(`Resumo pelo código falhou: ${(erro as Error).name}`);
     return undefined;
+  }
+}
+
+/** Último recurso quando o pedido era sobre a sacola: mostra como ela está de verdade. */
+async function dizerSacola(token: string): Promise<string> {
+  try {
+    const { itens } = (await verSacola.invoke({}, { invocationState: { token } } as unknown as ToolContext)) as { itens: { nome: string; tamanho: string; quantidade: number }[] };
+    if (!itens.length) return "Sua sacola está vazia agora.";
+    return `Sua sacola está assim:\n\n${itens.map((i) => `- ${i.quantidade}x ${i.nome}, tamanho ${i.tamanho}`).join("\n")}\n\nO que você quer mudar? Me diga o pijama e o tamanho.`;
+  } catch {
+    return "Não consegui abrir a sua sacola agora. Tente de novo em instantes.";
   }
 }

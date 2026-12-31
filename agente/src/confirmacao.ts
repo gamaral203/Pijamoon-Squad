@@ -25,9 +25,6 @@ export function confirmouClaramente(mensagem: string): boolean {
 /** O cliente leu o resumo? Precisa ter total, CEP e forma de pagamento. */
 export const mostrouResumo = (resposta: string) => /total/i.test(resposta) && /\d{5}-?\d{3}/.test(resposta) && /\b(pix|cart[ãa]o)/i.test(resposta);
 
-const FALTA_CONFIRMAR =
-  "Compra NÃO feita: falta a confirmação explícita do cliente. Chame finalizar_compra com confirmado false, mostre o resumo completo (itens, total dos produtos, endereço e pagamento) e pergunte se pode fechar a compra.";
-
 /**
  * Confere e corrige o endereço que o modelo montou; devolve o que está errado
  * (null = pode seguir). O que o CEP informa vale sempre, mesmo que o cliente
@@ -125,7 +122,7 @@ export function travarCompra(agente: Agent, historico: { papel: string; texto: s
     if (name === "consultar_cep") {
       const numeros = String((input as { cep?: unknown } | null)?.cep ?? "").replace(/\D/g, "");
       const ditos = [...historico.map((m) => m.texto), mensagem].join(" ").replace(/\D/g, "");
-      if (!numeros || !ditos.includes(numeros)) evento.cancel = "O cliente ainda não informou o CEP. Peça o CEP, o número da casa e a forma de pagamento.";
+      if (!numeros || !ditos.includes(numeros)) evento.cancel = "O cliente ainda não informou o CEP. Peça o endereço (CEP, rua, número, complemento e bairro) e a forma de pagamento.";
       return;
     }
     if (name !== "finalizar_compra") return;
@@ -141,7 +138,8 @@ export function travarCompra(agente: Agent, historico: { papel: string; texto: s
 
     // o "sim" vale só para o que estava no resumo
     const igualAoResumo = ["cep", "rua", "numero", "bairro", "cidade"].every((c) => resumo !== null && contem(resumo, String(entrega[c]))) && resumo?.includes(pagamento === "pix" ? "pix" : "cartao");
-    if (!liberada || !igualAoResumo) evento.cancel = FALTA_CONFIRMAR;
+    // sem o sim (ou no Pix, que só fecha com o "já paguei", em fechamento.ts), a chamada vira só o resumo
+    if (!liberada || !igualAoResumo || pagamento === "pix") (input as { confirmado: boolean }).confirmado = false;
     liberada = false; // um "sim" vale um pedido só
   });
 }

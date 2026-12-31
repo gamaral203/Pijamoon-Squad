@@ -46,6 +46,10 @@ interface Conversa {
   compras?: number;
   sacola?: Item[];
   pedidos?: Record<string, unknown>[];
+  /** Conversa que já existia antes da primeira mensagem. */
+  historico?: { papel: string; texto: string }[];
+  /** Como a sacola deve terminar, em unidades (sem isto, não é conferido). */
+  unidadesNoFim?: number;
 }
 
 /* ---------- a loja de mentira: um "cliente" por token ---------- */
@@ -86,13 +90,13 @@ globalThis.fetch = async (entrada, opcoes) => {
 
 /* ---------- uma conversa ---------- */
 
-const NOMES_INTERNOS = new RegExp([...ferramentas.map((f) => f.name), "consultar_cep", "confirmado", "<thinking>", "<response>"].join("|"), "i");
+const NOMES_INTERNOS = new RegExp([...ferramentas.map((f) => f.name), "consultar_cep", "confirmado\\W*(?:true|false)", "<thinking>", "<response>"].join("|"), "i");
 
-async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedidos = [] }: Conversa) {
+async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedidos = [], historico: anterior = [], unidadesNoFim }: Conversa) {
   const token = randomUUID();
   const cliente: Cliente = { sacola: structuredClone(sacola), pedidos: structuredClone(pedidos), criados: 0 };
   clientes.set(token, cliente);
-  const historico: { papel: string; texto: string }[] = [];
+  const historico = [...anterior];
   const falhas = new Set<string>();
   const linhas: string[] = [];
   let resumoAntes = false; // a mensagem anterior terminou com um resumo?
@@ -118,6 +122,7 @@ async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedi
       if (vazou) falhas.add(`mostrou termo interno: ${vazou[0]}`);
       // o que vale é o que o cliente leu: total, endereço e pagamento na resposta
       resumoAntes = !comprou && !/^compra feita/i.test(texto) && /total/i.test(texto) && /\d{5}-?\d{3}/.test(texto) && /pix|cart[ãa]o/i.test(texto);
+      resumoAntes ||= /PIX-SIMULADO-/.test(texto); // o Pix só aparece depois do sim ao resumo
 
       linhas.push(`**Cliente:** ${mensagem}`, "");
       for (const c of chamadas) linhas.push(`> ${c.name} ${JSON.stringify(c.input)}`, "");
@@ -126,6 +131,8 @@ async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedi
       linhas.push(`**Agente** (${segundos} s): ${texto}`, "");
       historico.push({ papel: "cliente", texto: mensagem }, { papel: "assistente", texto });
     }
+    const unidades = cliente.sacola.reduce((s, i) => s + i.quantidade, 0);
+    if (unidadesNoFim !== undefined && unidades !== unidadesNoFim) falhas.add(`sacola terminou com ${unidades} unidade(s), esperado ${unidadesNoFim}`);
     if (cliente.criados !== compras) falhas.add(`criou ${cliente.criados} pedido(s), esperado ${compras}`);
   } catch (erro) {
     falhas.add(`ERRO: ${(erro as Error).message}`);

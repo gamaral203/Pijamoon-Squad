@@ -11,11 +11,11 @@ before(() => {
 });
 after(() => { globalThis.fetch = fetchReal; esquecerCeps(); });
 
-const RESUMO = "Camisola Limonada, M. Total dos produtos: R$ 79,90. Entrega: Praça da Sé, 10, Sé, São Paulo - SP, CEP 01001-000. Pagamento: Pix. Posso fechar a compra?";
+const RESUMO = "Camisola Limonada, M. Total dos produtos: R$ 79,90. Entrega: Praça da Sé, 10, Sé, São Paulo - SP, CEP 01001-000. Pagamento: cartão de crédito. Posso fechar a compra?";
 const ENTREGA = { cep: "01001-000", rua: "Praça da Sé", numero: "10", bairro: "Sé", cidade: "São Paulo", estado: "SP" };
-const COMPRAR = { name: "finalizar_compra", input: { entrega: ENTREGA, pagamento: "pix", confirmado: true } };
+const COMPRAR = { name: "finalizar_compra", input: { entrega: ENTREGA, pagamento: "cartao", confirmado: true } };
 
-/** Simula as chamadas de ferramenta de uma mensagem; devolve quais foram barradas. */
+/** Simula as chamadas de ferramenta de uma mensagem; devolve quais não viraram compra (barradas ou trocadas por um resumo). */
 async function chamar(anterior: string, mensagem: string, chamadas: { name: string; input: unknown }[]): Promise<boolean[]> {
   let aoChamar!: (e: { toolUse: unknown; cancel: boolean | string }) => Promise<void>;
   const agente = { addHook: (tipo: unknown, f: typeof aoChamar) => { assert.equal(tipo, BeforeToolCallEvent); aoChamar = f; } };
@@ -24,7 +24,7 @@ async function chamar(anterior: string, mensagem: string, chamadas: { name: stri
   for (const toolUse of structuredClone(chamadas)) {
     const evento = { toolUse, cancel: false as boolean | string };
     await aoChamar(evento);
-    barradas.push(evento.cancel !== false);
+    barradas.push(evento.cancel !== false || (toolUse.input as { confirmado?: boolean }).confirmado === false);
   }
   return barradas;
 }
@@ -45,5 +45,7 @@ test("um sim vale um pedido, e não vale se a sacola mudou", async () => {
   assert.deepEqual(await chamar(RESUMO, "sim", [{ name: "adicionar_a_sacola", input: {} }, COMPRAR]), [false, true]);
   // endereço ou pagamento diferente do que o cliente leu
   assert.deepEqual(await chamar(RESUMO, "sim", [{ ...COMPRAR, input: { ...COMPRAR.input, entrega: { ...ENTREGA, numero: "1" } } }]), [true]);
-  assert.deepEqual(await chamar(RESUMO, "sim", [{ ...COMPRAR, input: { ...COMPRAR.input, pagamento: "cartao" } }]), [true]);
+  assert.deepEqual(await chamar(RESUMO, "sim", [{ ...COMPRAR, input: { ...COMPRAR.input, pagamento: "pix" } }]), [true]);
+  // no Pix, o modelo nunca fecha: só o "já paguei", em fechamento.ts
+  assert.deepEqual(await chamar(RESUMO.replace("cartão de crédito", "Pix"), "sim", [{ ...COMPRAR, input: { ...COMPRAR.input, pagamento: "pix" } }]), [true]);
 });
