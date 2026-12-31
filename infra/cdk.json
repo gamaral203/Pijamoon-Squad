@@ -21,7 +21,7 @@
     "@aws-cdk/core:bootstrapQualifier": "pijad3",
     "@aws-cdk/core:permissionsBoundary": { "name": "pijamoon-d3-limite" },
     "cloudfrontLiberado": true,
-    "agenteLigado": false,
+    "agenteLigado": true,
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
     "@aws-cdk/aws-apigateway:disableCloudWatchRole": true,
