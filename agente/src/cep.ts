@@ -52,22 +52,23 @@ async function buscarNosServicos(cep: string): Promise<Endereco | null> {
 export const consultarCep = tool({
   name: "consultar_cep",
   description:
-    "Completa o endereço pelo CEP (rua, bairro, cidade e estado). Use assim que o cliente informar o CEP, e de novo quando ele der mais dados. Preencha também tudo o que o cliente já disse na conversa (número, rua, bairro, pagamento): o campo 'faltam' devolve só o que ainda precisa ser pedido.",
+    "Completa o endereço pelo CEP (rua, bairro, cidade e estado). Use assim que o cliente informar o CEP, e de novo quando ele der mais dados. Preencha também tudo o que o cliente já disse na conversa (rua, número, complemento, bairro, pagamento): o campo 'faltam' devolve só o que ainda precisa ser pedido.",
   inputSchema: z.object({
     cep: z.string().min(1).max(20).describe("O CEP como o cliente escreveu."),
     numero: z.string().max(120).optional().describe("Número da casa, se o cliente já disse."),
     rua: z.string().max(120).optional().describe("Rua, se o cliente já disse."),
+    complemento: z.string().max(120).optional().describe("Apartamento, bloco ou referência, se o cliente já disse."),
     bairro: z.string().max(120).optional().describe("Bairro, se o cliente já disse."),
     pagamento: z.enum(["cartao", "pix"]).optional().describe("Forma de pagamento, se o cliente já escolheu."),
   }),
-  callback: async ({ cep, numero, rua, bairro, pagamento }) => {
+  callback: async ({ cep, numero, rua, complemento, bairro, pagamento }) => {
     const formatado = formatarCep(cep);
     if (!formatado) return { erro: `CEP incompleto: "${cep}" tem ${cep.replace(/\D/g, "").length} números, e o CEP tem 8. Peça o CEP certo ao cliente.` };
     try {
       const endereco = await buscarEndereco(formatado);
       if (!endereco) return { erro: `O CEP ${formatado} não foi encontrado. Peça para o cliente conferir.` };
       // cidade pequena costuma ter um CEP só, sem rua nem bairro
-      const entrega = { ...endereco, rua: endereco.rua || rua?.trim() || "", bairro: endereco.bairro || bairro?.trim() || "", numero: numero?.trim() ?? "" };
+      const entrega = { ...endereco, rua: endereco.rua || rua?.trim() || "", bairro: endereco.bairro || bairro?.trim() || "", numero: numero?.trim() ?? "", ...(complemento?.trim() ? { complemento: complemento.trim() } : {}) };
       const faltam = [
         ...(entrega.rua ? [] : ["rua"]),
         ...(entrega.numero ? [] : ["número"]),

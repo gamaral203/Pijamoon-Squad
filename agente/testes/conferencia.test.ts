@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { acharInvencoes, respostaSegura } from "../src/conferencia.js";
+import { acharAcaoFalsa, acharInvencoes, porLinks, respostaSegura } from "../src/conferencia.js";
 import type { Produto } from "../src/ferramentas.js";
 import { urlLoja } from "../src/loja.js";
 
@@ -45,9 +45,24 @@ test("dizer que comprou sem existir pedido é barrado", () => {
   assert.deepEqual(conferir("Posso finalizar a compra?"), []);
 });
 
+test("erro ou mudança na sacola que não aconteceu é barrado", () => {
+  assert.match(acharAcaoFalsa("Parece que houve um erro ao tentar remover o item.", [], [])!, /não aconteceu/);
+  assert.equal(acharAcaoFalsa("Houve um erro ao remover.", ["remover_da_sacola"], [{ erro: "O item não está na sacola." }]), null);
+  assert.match(acharAcaoFalsa("A Camisola Limonada foi removida da sua sacola.", ["ver_sacola"], [{ itens: [] }])!, /não foi feita/);
+  assert.equal(acharAcaoFalsa("A Camisola Limonada foi removida da sua sacola.", ["remover_da_sacola"], [{ itens: [] }]), null);
+  assert.equal(acharAcaoFalsa("Qual item você quer remover da sacola?", [], []), null);
+});
+
 test("resposta segura: não esconde a compra e só lista produto real", () => {
   const busca = { produtos: [{ nome: "Camisola Limonada", preco: 79.9, link: link("camisola-limonada") }] };
   assert.match(respostaSegura([busca, { pedidoId: "abc", status: "RECEBIDO", total: 79.9 }]), /pedido: abc.*R\$ 79,90/);
   assert.match(respostaSegura([busca]), /Camisola Limonada.*R\$ 79,90/s);
   assert.match(respostaSegura([]), /Não consegui confirmar/);
+});
+
+test("produto listado sem link ganha o link, uma vez", () => {
+  const certo = `Achei:\n- [Camisola Limonada](${link("camisola-limonada")}): R$ 79,90.`;
+  assert.equal(porLinks("Achei:\n- **Camisola Limonada**: R$ 79,90.", catalogo), certo);
+  assert.equal(porLinks(certo, catalogo), certo);
+  assert.equal(porLinks("Sua sacola tem a Camisola Limonada.", catalogo), "Sua sacola tem a Camisola Limonada.");
 });
