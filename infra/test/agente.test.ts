@@ -122,5 +122,9 @@ describe('Infra do agente', () => {
     expect(acoes.filter((a) => a.startsWith('dynamodb:'))).toEqual(['dynamodb:UpdateItem']);
     expect(acoes.filter((a) => a.startsWith('bedrock:')).sort()).toEqual(['bedrock:InvokeModel', 'bedrock:Retrieve']);
     expect(acoes).not.toContain('*');
+    // o perfil do modelo e o modelo nas três regiões para onde ele pode mandar a chamada
+    const modelos = JSON.stringify(regras.find((r) => r.Action === 'bedrock:InvokeModel').Resource);
+    expect(modelos).toContain('inference-profile/us.amazon.nova-pro-v1:0');
+    expect(modelos.match(/foundation-model\/amazon\.nova-pro-v1:0/g)).toHaveLength(3);
   });
 });

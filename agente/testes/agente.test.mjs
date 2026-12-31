@@ -122,7 +122,7 @@ test("a ferramenta chama a loja com o token do cliente, e o modelo nunca vê o t
 
   assert.equal(chamadas.find((c) => c.url === "/api/cart").autorizacao, `Bearer ${TOKEN}`);
   const [primeira, segunda] = doModelo();
-  assert.match(primeira.system[0].text, /agente de compras da Pijamoon/);
+  assert.match(primeira.system[0].text, /virtual shopping assistant for Pijamoon/);
   assert.equal(primeira.messages[0].content[0].text, "oi");
   assert.equal(primeira.messages.at(-1).content[0].text, "o que tem na minha sacola?");
   assert.match(JSON.stringify(segunda.messages.at(-1)), /camisola-limonada/); // o resultado da ferramenta voltou ao modelo

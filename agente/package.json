@@ -5,6 +5,7 @@
   "description": "Desafio 3: agente de compras da Pijamoon (Strands Agents + Amazon Bedrock AgentCore)",
   "scripts": {
     "conversar": "tsx src/conversar.ts",
+    "testar": "tsx src/testar.ts",
     "build": "tsc && node build.mjs",
     "test": "npm run build && node --test testes/*.test.mjs && tsx --test testes/*.test.ts"
   },

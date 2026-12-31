@@ -4,7 +4,7 @@
 
 ## Sobre a Pijamoon
 
-A Pijamoon é uma loja online de pijamas. Vende pelo site https://dd63n35ax2yh8.cloudfront.net e não tem loja física.
+A Pijamoon é uma loja online de pijamas. Vende pelo site https://d193e2umdhnj73.cloudfront.net e não tem loja física.
 
 O catálogo tem pijamas de cinco categorias: camisola, alcinha, americano, calça e camisa. Todos os pijamas são vendidos nos tamanhos P, M, G e GG.
 
