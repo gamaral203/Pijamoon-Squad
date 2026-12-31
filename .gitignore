@@ -23,3 +23,4 @@ site/playwright-report/
 agente/node_modules/
 # gerado pelo build do agente
 agente/dist/
+agente/resultados/
