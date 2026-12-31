@@ -14,6 +14,14 @@ import { LIMITE_DIARIO_ASSISTENTE, MODELO_CHAT, URL_LOJA } from './servico-assis
 /** O agente empacotado por "npm run build" em agente/. */
 const PACOTE = path.join(__dirname, '..', '..', 'agente', 'dist');
 
+/**
+ * O mesmo modelo da consultora, pelo perfil que divide as chamadas entre três
+ * regiões dos EUA: 50 por minuto, separadas das 25 que as consultoras (daqui e
+ * do Desafio 2) usam. O preço por token é o mesmo.
+ */
+const PERFIL_DO_AGENTE = `us.${MODELO_CHAT}`;
+const REGIOES_DO_PERFIL = ['us-east-1', 'us-east-2', 'us-west-2'];
+
 export interface AgenteStackProps extends cdk.StackProps {
   readonly backend: PijamoonStack;
 }
@@ -64,7 +72,7 @@ export class AgenteStack extends cdk.Stack {
       environmentVariables: {
         URL_LOJA,
         ID_BASE: assistente.idBaseDeConhecimento,
-        MODELO_CHAT,
+        MODELO_CHAT: PERFIL_DO_AGENTE,
         TABELA_ASSISTENTE: assistente.tabela.tableName,
         LIMITE_DIARIO: String(LIMITE_DIARIO_ASSISTENTE),
       },
@@ -79,7 +87,10 @@ export class AgenteStack extends cdk.Stack {
     runtime.role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],
-        resources: [this.formatArn({ service: 'bedrock', account: '', resource: 'foundation-model', resourceName: MODELO_CHAT })],
+        resources: [
+          this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: PERFIL_DO_AGENTE }),
+          ...REGIOES_DO_PERFIL.map((region) => this.formatArn({ service: 'bedrock', region, account: '', resource: 'foundation-model', resourceName: MODELO_CHAT })),
+        ],
       }),
     );
     assistente.tabela.grant(runtime.role, 'dynamodb:UpdateItem');
