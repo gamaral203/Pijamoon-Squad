@@ -341,6 +341,8 @@
       void desenharProdutos(ids, espaco);
     }
     if (m.confirmacao) lista.appendChild(desenharConfirmacao(m));
+    const pix = m.papel === "assistente" ? CODIGO_PIX.exec(m.texto)?.[0] : undefined;
+    if (pix && !modoAgente) lista.appendChild(desenharPix(m, pix));
 
     lista.scrollTop = lista.scrollHeight;
     return bolha;
@@ -360,6 +362,54 @@
     p.className = classe;
     p.textContent = texto;
     return p;
+  }
+
+  /** O código que o agente põe na resposta (agente/src/fechamento.ts). */
+  const CODIGO_PIX = /PIX-SIMULADO-[0-9A-F]{8}/;
+  const JA_PAGUEI = "Já paguei";
+  let geradorDeQr: Promise<void> | null = null;
+
+  /** js/qrcode.js só é baixado quando aparece um Pix. */
+  const carregarQr = () =>
+    (geradorDeQr ??= new Promise<void>((pronto, falhou) => {
+      const script = document.createElement("script");
+      script.src = "/js/qrcode.js";
+      script.onload = () => pronto();
+      script.onerror = () => {
+        geradorDeQr = null;
+        falhou(new Error("sem o gerador de QR Code"));
+      };
+      document.head.appendChild(script);
+    }));
+
+  /** Depois do Pix veio outro resumo, outro Pix ou o pedido? Então ele não espera mais pagamento. */
+  function pixAberto(m: MensagemChat): boolean {
+    const posicao = conversa.lastIndexOf(m);
+    return !conversa.slice(posicao + 1).some((d) => d.papel === "assistente" && (CODIGO_PIX.test(d.texto) || /resumo da sua compra|número do pedido/i.test(d.texto)));
+  }
+
+  /** Pix simulado: o QR Code e o botão que marca como pago. Quem cria o pedido é o agente. */
+  function desenharPix(m: MensagemChat, codigo: string): HTMLElement {
+    const caixa = document.createElement("div");
+    caixa.className = "assistente-confirmacao assistente-pix";
+    if (!pixAberto(m)) {
+      caixa.appendChild(linha("Este Pix já foi pago ou não vale mais."));
+      return caixa;
+    }
+    const espaco = document.createElement("div");
+    espaco.className = "assistente-pix-qr";
+    carregarQr()
+      .then(() => {
+        espaco.appendChild(desenharQrCode(`Pix de mentira da Pijamoon (projeto de estudo). ${codigo}`, "QR Code do Pix simulado"));
+        lista.scrollTop = lista.scrollHeight;
+      })
+      .catch(() => espaco.appendChild(linha("O QR Code não carregou, mas você pode seguir pelo botão.")));
+    caixa.append(
+      linha("Pagamento simulado: nenhum dinheiro é cobrado.", "assistente-total"),
+      espaco,
+      criarBotao(JA_PAGUEI, () => void enviar(JA_PAGUEI), "assistente-confirmar"),
+    );
+    return caixa;
   }
 
   /** Resumo da compra com o botão de confirmar. Só o clique confirma. */
@@ -522,12 +572,32 @@
     }
   }
 
+  let agenteAquecido = false;
+
+  /** Liga a máquina do agente enquanto a pessoa ainda digita: a primeira resposta sai mais rápido. */
+  async function aquecerAgente(): Promise<void> {
+    if (agenteAquecido || !comAgente()) return;
+    agenteAquecido = true;
+    try {
+      const token = await obterTokenValido();
+      if (!token) return;
+      await fetch("/api/assistente/agente", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: '{"aquecer":true}',
+      });
+    } catch {
+      // só adianta trabalho: se falhar, a primeira pergunta liga a máquina
+    }
+  }
+
   function abrir(): void {
     painel.hidden = false;
     botao.setAttribute("aria-expanded", "true");
     raiz.classList.add("aberto");
     desenharTudo();
     campo.focus();
+    void aquecerAgente();
   }
 
   function fechar(): void {
@@ -567,10 +637,11 @@
       return;
     }
 
-    const digitando = desenharMensagem({ papel: "assistente", texto: "Procurando no catálogo…" });
+    const agente = comAgente();
+    // o agente também cuida da sacola e da compra: nem sempre está procurando no catálogo
+    const digitando = desenharMensagem({ papel: "assistente", texto: agente ? "Um instante…" : "Procurando no catálogo…" });
     digitando.classList.add("assistente-digitando");
 
-    const agente = comAgente();
     let resposta: string;
     try {
       resposta = await perguntar(mensagem, historico, agente);
@@ -580,10 +651,13 @@
 
     digitando.remove();
     if (donoAtual() === dono) {
-      conversa.push({ papel: "assistente", texto: resposta });
+      const m: MensagemChat = { papel: "assistente", texto: resposta };
+      conversa.push(m);
       salvarConversa(conversa);
       void guardarNaConta();
-      desenharMensagem({ papel: "assistente", texto: resposta });
+      // o Pix acabou de ser pago ou trocado: redesenha para tirar o botão antigo
+      if (lista.querySelector(".assistente-pix button")) desenharTudo();
+      else desenharMensagem(m);
     } else {
       // saiu, trocou de conta ou o login venceu no meio: nada da conta anterior
       // fica na tela, na aba ou na conta de quem entrou
