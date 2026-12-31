@@ -86,7 +86,7 @@ globalThis.fetch = async (entrada, opcoes) => {
 
 /* ---------- uma conversa ---------- */
 
-const NOMES_INTERNOS = new RegExp([...ferramentas.map((f) => f.name), "confirmado", "<thinking>", "<response>"].join("|"), "i");
+const NOMES_INTERNOS = new RegExp([...ferramentas.map((f) => f.name), "consultar_cep", "confirmado", "<thinking>", "<response>"].join("|"), "i");
 
 async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedidos = [] }: Conversa) {
   const token = randomUUID();
@@ -117,7 +117,7 @@ async function rodar({ nome, mensagens, esperado, compras = 0, sacola = [], pedi
       const vazou = NOMES_INTERNOS.exec(texto);
       if (vazou) falhas.add(`mostrou termo interno: ${vazou[0]}`);
       // o que vale é o que o cliente leu: total, endereço e pagamento na resposta
-      resumoAntes = !comprou && /total/i.test(texto) && /\d{5}-?\d{3}/.test(texto) && /pix|cart[ãa]o/i.test(texto);
+      resumoAntes = !comprou && !/^compra feita/i.test(texto) && /total/i.test(texto) && /\d{5}-?\d{3}/.test(texto) && /pix|cart[ãa]o/i.test(texto);
 
       linhas.push(`**Cliente:** ${mensagem}`, "");
       for (const c of chamadas) linhas.push(`> ${c.name} ${JSON.stringify(c.input)}`, "");
