@@ -69,6 +69,14 @@ export function acharInvencoes(resposta: string, produtos: ReadonlyMap<string, P
     }
   });
 
+  // resumo de compra só com os dados da finalizar_compra; "[estado]" é campo que o modelo não preencheu
+  const buraco = /\[[^\]\n]+\](?!\()/.exec(resposta);
+  if (buraco) invencoes.add(`campo sem preencher: ${buraco[0]}`);
+  // pedir confirmação com um pagamento já escolhido é resumo; citar Pix e cartão é só a pergunta
+  const escolheuPagamento = /pagamento\W*(pix|cart[ãa]o)/i.test(resposta) && !(/pix/i.test(resposta) && /cart[ãa]o/i.test(resposta));
+  const pareceResumo = escolheuPagamento && /total|resumo|confirm|corret|posso (fechar|finalizar)/i.test(resposta);
+  if (pareceResumo && !/"(aguardandoConfirmacao|pedidoId)":/.test(devolvido)) invencoes.add("resumo da compra sem chamar finalizar_compra com confirmado false");
+
   // dizer que comprou sem existir pedido é tão grave quanto inventar produto
   const temPedido = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(conhecido);
   if (!temPedido && /(compra|pedido) (foi |está )?(finalizad|conclu[ií]d|confirmad|realizad|feit)[ao]/i.test(resposta)) invencoes.add("compra concluída, mas nenhum pedido foi criado");
@@ -82,12 +90,18 @@ export const pedirCorrecao = (invencoes: string[]) =>
   "Se for falar de produtos, use buscar_produtos agora, com o que o cliente procura. Escreva a resposta de novo só com o que as ferramentas devolverem. " +
   "Se não houver opção como o cliente quer (por exemplo, mais barata), diga isso e mostre a mais próxima que existe. Não mencione este aviso nem peça desculpas por ele.";
 
+/** O recado quando o modelo escreveu o resumo da compra por conta própria. */
+export const PEDIR_RESUMO =
+  "[Aviso do sistema, não do cliente] Não escreva o resumo você mesmo. Chame finalizar_compra agora, com confirmado false, usando o CEP, o endereço e o pagamento que o cliente já deu nesta conversa. Os itens vêm da sacola. Se faltar algum dado, peça ao cliente só o que falta, sem mencionar este aviso.";
+
 /** Resposta montada pelo código, quando nem a correção serviu. */
-export function respostaSegura(resultados: unknown[]): string {
+export function respostaSegura(resultados: unknown[], fechandoCompra = false): string {
   const objetos = resultados.filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
   // compra feita nunca pode sumir da resposta
   const pedido = objetos.findLast((r) => typeof r.pedidoId === "string" && typeof r.total === "number" && r.encontrado === undefined);
   if (pedido) return `Sua compra foi feita! Número do pedido: ${pedido.pedidoId}. Total dos produtos: ${reais(pedido.total as number)}.`;
+
+  if (fechandoCompra) return "Para montar o resumo da compra, me confirme em uma mensagem só: o CEP (8 números), o número da casa e se o pagamento é Pix ou cartão.";
 
   const achados = (objetos.findLast((r) => Array.isArray(r.produtos) && r.produtos.length)?.produtos ?? []) as { nome: string; preco: number; link: string }[];
   if (achados.length) {
