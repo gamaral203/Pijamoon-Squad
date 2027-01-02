@@ -11,6 +11,8 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 > 🧪 **Testado por um agente de QA.** Depois do workshop de 23/12/2026, um agente de QA exploratório testou a loja no ar e achou 14 problemas; todos foram corrigidos: veja [QA exploratório](#qa-exploratório-workshop-de-23122026).
 >
 > 🤖 **Desafio 2: IA no catálogo e na busca.** Catálogo preparado para buscadores com IA ([GEO](#-desafio-2-catálogo-pronto-para-ia-geo)), busca semântica no Bedrock ([destaque](#-destaque-busca-semântica)) e uma [consultora virtual com RAG](#-desafio-2-consultora-virtual-com-rag), [avaliada com testes manuais](#avaliação-da-consultora) no site no ar.
+>
+> 🛍️ **Desafio 3: agente de compras.** Feito em squad. Quem entra na conta conversa com um agente no Amazon Bedrock AgentCore que escolhe o pijama, cuida da sacola e fecha a compra no chat, só depois da confirmação do cliente: veja [como funciona](#️-desafio-3-agente-com-ferramentas-na-conta-do-cliente).
 
 ## Visão geral
 
@@ -19,6 +21,7 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 - **Checkout assíncrono:** o checkout publica um evento e responde na hora com `202 Accepted`. O pedido é criado depois, por outro serviço, a partir de uma fila.
 - **Busca semântica:** a busca entende o que o cliente quer dizer, e não só as palavras que ele digitou, com o Amazon Nova Pro e o Titan v2 no Bedrock ([veja a demonstração](#-destaque-busca-semântica)).
 - **Consultora virtual:** um chat que recomenda pijamas e tira dúvidas usando só o catálogo e as políticas da loja (RAG com a Knowledge Base do Bedrock), [testado com 15 conversas](#avaliação-da-consultora).
+- **Agente de compras:** para quem está logado, o chat age na conta: sacola, endereço pelo CEP, compra com confirmação, Pix simulado e consulta de pedidos ([detalhes](#️-desafio-3-agente-com-ferramentas-na-conta-do-cliente)).
 - **Catálogo pronto para IA (GEO):** cada produto tem uma página estática com dados estruturados (JSON-LD), além de `sitemap.xml` e `llms.txt`, para buscadores e assistentes de IA lerem a loja sem executar JavaScript.
 - **Infraestrutura como código:** tudo é criado e removido com o CDK (`cdk deploy` e `cdk destroy`), sem passos manuais no console.
 - **Entrega contínua:** cada merge na `main` é testado e implantado pelo GitHub Actions, sem nenhuma chave da AWS guardada no GitHub.
@@ -80,11 +83,12 @@ Depois do workshop de 23/12/2026, eu criei um **agente de QA** (Hermes Agent) e 
 
 ![Diagrama de arquitetura da Pijamoon na AWS](docs/arquitetura.png)
 
-O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code. O agente do Desafio 3, que ainda não foi publicado, tem um [diagrama próprio](#️-desafio-3-agente-com-ferramentas-na-conta-do-cliente).
+O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code. O caminho de uma mensagem até o agente está no [diagrama do Desafio 3](#️-desafio-3-agente-com-ferramentas-na-conta-do-cliente).
 
 - **Site:** CloudFront na frente de um S3 privado (OAC), com páginas estáticas de produto para GEO (sitemap e `llms.txt`) e o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
 - **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica (Nova Pro + Titan v2 no Bedrock), checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho. O login usa SRP e a sessão fica em cookie HttpOnly.
 - **Consultora virtual (RAG):** a Lambda do assistente busca trechos na Knowledge Base do Bedrock (vetores no S3 Vectors, gerados pelo Titan v2 a partir do catálogo e das políticas) e responde com o Nova Pro, com cota diária no DynamoDB. A conversa de quem está logado fica num serviço próprio (Lambda e tabela `conversa`).
+- **Agente de compras:** uma Lambda leva a mensagem e o login do cliente ao Bedrock AgentCore Runtime. O agente (Strands) conversa com o Nova Pro e chama a própria API da loja com o token do cliente.
 - **Operação:** alarmes do CloudWatch, alerta de custo no AWS Budgets e deploy contínuo pelo GitHub Actions.
 
 Cada serviço tem a sua própria função e a sua própria tabela: o checkout não grava na tabela de pedidos, ele só avisa que um pedido foi feito.
@@ -177,7 +181,9 @@ O limite começou em 5 por segundo e baixou para 2 depois desta conta: US$ 18,58
 
 **Busca semântica com teto.** Cada pergunta nova passa pelo Amazon Nova Pro, que lê as fichas dos 11 produtos (~1.700 tokens de entrada: US$ 0,0008 por mil; ~80 de saída: US$ 0,0032 por mil), e vira vetor no Titan Text Embeddings v2 (fração de milésimo de centavo): cerca de **US$ 0,0017 por pergunta nova**. Perguntas repetidas vêm do cache (30 dias) e não custam nada. A rota passa pelo throttling da API, e há um limite de **200 perguntas novas por dia**: no pior caso, ~US$ 10 por mês, dentro do Budget. Passado o limite, a busca comum por palavras responde.
 
-**Consultora virtual com teto.** Cada mensagem manda ao Nova Pro o prompt do agente (~2.300 tokens), até 6 trechos da base e as últimas mensagens da conversa: cerca de 4.000 a 5.000 tokens de entrada e até 500 de saída, ou **~US$ 0,004 por mensagem** (estimativa feita com os tamanhos do prompt e dos trechos, não medida na fatura). A Knowledge Base em si custa centavos: os vetores ficam no S3 Vectors, e a pergunta vira vetor no Titan v2. O limite é de **300 mensagens por dia** (contador atômico no DynamoDB); passado o limite, o chat responde uma mensagem padrão sem chamar o modelo. **Atenção:** no pior caso (300 mensagens todos os dias, o mês inteiro), isso dá ~US$ 36 por mês, acima do teto de US$ 20. **Foi uma escolha consciente para a avaliação:** o contador é um só para o site inteiro, e um limite menor (~70 por dia fecharia o pior caso dentro do teto) poderia acabar no meio dos testes de quem avalia, com a consultora respondendo "volto amanhã". O uso real esperado custa centavos, e quem chegasse ao pior caso faria o alerta do Budgets disparar em US$ 5 (uns 4 dias no ritmo máximo), com tempo de baixar o limite. Depois da avaliação, o limite pode baixar para ~70.
+**Consultora virtual com teto.** Cada mensagem manda ao Nova Pro o prompt do agente (~2.300 tokens), até 6 trechos da base e as últimas mensagens da conversa: cerca de 4.000 a 5.000 tokens de entrada e até 500 de saída, ou **~US$ 0,004 por mensagem** (estimativa feita com os tamanhos do prompt e dos trechos, não medida na fatura). A Knowledge Base em si custa centavos: os vetores ficam no S3 Vectors, e a pergunta vira vetor no Titan v2. Na loja do Desafio 2, o limite é de **300 mensagens por dia** (contador atômico no DynamoDB); passado o limite, o chat responde uma mensagem padrão sem chamar o modelo. **Atenção:** no pior caso (300 mensagens todos os dias, o mês inteiro), isso dá ~US$ 36 por mês, acima do teto de US$ 20. **Foi uma escolha consciente para a avaliação:** o contador é um só para o site inteiro, e um limite menor (~70 por dia fecharia o pior caso dentro do teto) poderia acabar no meio dos testes de quem avalia, com a consultora respondendo "volto amanhã". O uso real esperado custa centavos, e quem chegasse ao pior caso faria o alerta do Budgets disparar em US$ 5 (uns 4 dias no ritmo máximo), com tempo de baixar o limite. Depois da avaliação, o limite pode baixar para ~70.
+
+**Agente com teto.** Nesta loja, o limite é de **50 mensagens por dia**, somando a consultora e o agente. Uma mensagem ao agente custa mais que uma à consultora, porque o modelo é chamado de novo depois de cada ferramenta: cerca de **US$ 0,01 a 0,02 por mensagem** (estimativa pelos tamanhos do prompt, não medida na fatura). No pior caso, 50 mensagens todos os dias dão de US$ 15 a 30 no mês: perto ou acima do teto, com os alertas do Budgets como aviso. Em dezembro de 2026, o Bedrock foi quase todo o gasto da conta, puxado pelos testes com o modelo real.
 
 **Bedrock com teto.** Cada mensagem custa cerca de US$ 0,00003 (Amazon Nova Micro: US$ 0,035 por milhão de tokens de entrada e US$ 0,14 por milhão de saída). Mas alguém criando pedidos sem parar chegaria a uns US$ 150 no mês. Por isso há um limite de **200 mensagens por dia**, com um contador atômico no DynamoDB. Passou disso, vai uma mensagem padrão sem chamar o modelo, e o pior caso fica em cerca de US$ 0,20 por mês.
 
@@ -592,7 +598,9 @@ Legenda: ✅ atendeu · ⚠️ atendeu em parte · ❌ não atendeu · ⏳ não 
 
 ### 🛍️ Desafio 3: agente com ferramentas, na conta do cliente
 
-Para quem está logado, o chat passa a falar com um agente ([Strands](https://strandsagents.com)) no **Amazon Bedrock AgentCore Runtime**, com ferramentas que agem na conta do cliente. O visitante continua com a consultora do Desafio 2.
+Para quem está logado, o chat fala com um agente ([Strands](https://strandsagents.com)) no **Amazon Bedrock AgentCore Runtime**, com ferramentas que agem na conta do cliente: ele ajuda a escolher, mexe na sacola, fecha a compra e consulta pedidos. O visitante continua com a consultora do Desafio 2.
+
+**A ideia central:** o modelo conversa, mas quem garante a compra é o código. O prompt pede, e o modelo às vezes não cumpre; as travas não dependem dele.
 
 ```mermaid
 flowchart LR
@@ -601,31 +609,68 @@ flowchart LR
   ponte -->|mesmo token| runtime["AgentCore Runtime<br/>confere o token de novo"]
   runtime -->|limite diário| cota[("DynamoDB<br/>cota diária")]
   runtime -->|conversa, sem o token| nova["Bedrock<br/>Nova Pro"]
-  runtime -->|consultar_politicas| kb["Bedrock<br/>Knowledge Base"]
-  runtime -->|"ver_sacola<br/>+ mesmo token"| loja["API da loja"]
-  runtime -->|"buscar_produtos<br/>detalhes_do_produto"| loja
+  runtime -->|políticas| kb["Bedrock<br/>Knowledge Base"]
+  runtime -->|só o CEP| cep["ViaCEP<br/>ou BrasilAPI"]
+  runtime -->|"sacola, compra e pedidos<br/>+ mesmo token"| loja["API da loja"]
+  runtime -->|busca e catálogo| loja
 ```
+
+#### Como uma compra acontece
+
+1. O cliente pede um pijama, e o agente busca no catálogo e recomenda até 3.
+2. O agente põe na sacola o tamanho escolhido. Sem tamanho, ele pergunta.
+3. Para fechar, pede o endereço e a forma de pagamento (Pix ou cartão). Cidade e estado vêm do CEP.
+4. O código monta o resumo: itens, total dos produtos, endereço e pagamento.
+5. O cliente confirma com um "sim" claro. "Acho que sim" não vale.
+6. No **cartão**, o pedido é criado na hora. No **Pix**, aparece um QR Code de simulação, e o pedido só é criado depois do botão **Já paguei**.
+
+O pagamento é simulado: nada é cobrado, e o QR Code não é um Pix real.
+
+#### Ferramentas
+
+| Ferramenta | O que faz |
+| --- | --- |
+| `buscar_produtos`, `detalhes_do_produto` | Busca semântica e ficha do catálogo |
+| `consultar_politicas` | Frete, trocas, pagamento e tabela de tamanhos, na Knowledge Base |
+| `ver_sacola`, `adicionar_a_sacola`, `alterar_quantidade_sacola`, `remover_da_sacola` | A sacola da conta, a mesma do site |
+| `consultar_cep` | Completa o endereço e diz o que falta pedir |
+| `finalizar_compra` | Monta o resumo e, só com a confirmação, cria o pedido |
+| `listar_pedidos`, `consultar_pedido` | Status dos pedidos do cliente |
+
+#### O que o código garante
+
+- **Compra só com confirmação** ([`confirmacao.ts`](agente/src/confirmacao.ts), [`fechamento.ts`](agente/src/fechamento.ts)). O resumo tem de ser a última mensagem do agente. Se a sacola mudar depois dele ou do Pix, a confirmação deixa de valer. Um "sim" cria um pedido só.
+- **Endereço de verdade.** O que o CEP informa vale sempre, e o resto só entra se o cliente disse: o modelo já inventou uma rua nos testes.
+- **Nada inventado chega ao cliente** ([`conferencia.ts`](agente/src/conferencia.ts)). Produto, preço e link são conferidos com o catálogo. A mesma conferência barra uma compra, uma mudança na sacola ou um erro que não aconteceu. O modelo tem uma chance de corrigir; se não corrigir, o código responde.
+
+#### Segurança e operação
 
 - **O login vai junto.** O chat manda o mesmo ID token das outras chamadas. O API Gateway confere, o Runtime confere de novo, e as ferramentas com login usam esse token na API da loja.
 - **O modelo nunca vê o token.** Ele fica no `invocationState` do Strands, que só o código das ferramentas lê.
-- **Limite diário:** o mesmo contador da consultora (50 conversas por dia, somadas). A conta é feita dentro do agente, para valer também para quem chamar o Runtime direto com o próprio token.
+- **Limite diário:** o mesmo contador da consultora (50 mensagens por dia, somadas). A conta é feita dentro do agente, para valer também para quem chamar o Runtime direto com o próprio token.
 - **Sem repetição automática:** se a resposta se perde, o chat pede para conferir a sacola e os pedidos, porque o agente pode já ter agido.
 - **Menor privilégio:** a role do agente não acessa as tabelas de sacola e pedidos. Ele só chega a elas pela API, com o token do cliente.
 - **Stack própria (`PijamoonD3Agente`):** se a conta barrar o AgentCore, a loja continua implantando.
 
-**Ferramentas prontas:** `buscar_produtos`, `detalhes_do_produto`, `consultar_politicas` e `ver_sacola`.
+#### Prompt e testes
 
-**Estado:** testado só com a AWS simulada. Ainda não foi publicado, e o chat não o usa (`agenteLigado: false` em `infra/cdk.json`).
+O prompt está em [`agente/src/prompt.ts`](agente/src/prompt.ts). Para testar o comportamento, `npm run testar` roda [33 conversas](agente/conversas-de-teste.json) com o modelo, o catálogo e as políticas reais, e com sacola e pedidos simulados. Ele confere sozinho as regras críticas, como comprar sem resumo, e salva as respostas para uma pessoa julgar o resto. Esse comando gasta Bedrock.
 
-**Para ligar:**
+Em 31/12/2026, as 33 conversas passaram nas travas, e as de compra, repetidas, passaram em 18 de 18. Na mesma data, com perguntas inéditas, a média de uma recomendação caiu de 6,5 s para 4,6 s (a busca passou a sair antes do modelo), e a do resumo da compra, de 5,7 s para 3,0 s.
 
-1. Implantar à mão, com o administrador da conta: `npx cdk deploy PijamoonD3Agente --profile desafio -c emailAlertas=<e-mail>`. É aqui que se descobre se a conta libera o AgentCore.
-2. Mudar `agenteLigado` para `true` no `infra/cdk.json` e abrir um pull request. O deploy do site liga o chat.
-3. Testar no ar com um login real e medir o tempo de resposta (a Lambda espera até 27 s).
+**Limites conhecidos:** o tempo varia (um resumo chegou a 18 s), e o agente só enxerga as últimas 6 mensagens da conversa.
 
-**Atenção:** o deploy automático não inclui a `PijamoonD3Agente`. Enquanto for assim, toda mudança em `agente/` precisa do passo 1 de novo, ou a versão no ar fica desatualizada. Depois da primeira publicação, vale incluir a stack no `deploy.yaml`.
+#### Publicar
 
-**Antes do passo 2, faltam** o prompt final (o de `agente/src/prompt.ts` é provisório) e as ferramentas de mudar a sacola, fechar a compra e consultar o pedido.
+O agente está no ar, ligado por `agenteLigado: true` em `infra/cdk.json`. Para desligar, volte para `false` e faça o merge: quem está logado volta para a consultora.
+
+**Atenção:** o deploy automático não inclui a `PijamoonD3Agente`. Toda mudança em `agente/` precisa ser publicada à mão, ou a versão no ar fica desatualizada:
+
+```bash
+npm --prefix agente ci && npm --prefix agente run build
+cd infra
+npx cdk deploy PijamoonD3Agente --exclusively --profile desafio -c emailAlertas=<e-mail>
+```
 
 **Ferramenta nova** entra em [`agente/src/ferramentas.ts`](agente/src/ferramentas.ts), na lista `ferramentas`. A `ver_sacola` serve de modelo para as que usam login:
 
@@ -786,18 +831,18 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
 - **O CloudFront depende da política da conta da academia.** De meados de dezembro até 23/12/2026, uma política da organização (SCP) negou todas as ações de CloudFront, até para o administrador. Se o bloqueio voltar, basta pôr `cloudfrontLiberado: false` no `cdk.json`: o deploy deixa de mexer na distribuição e de invalidar o cache (arquivo alterado aparece em até 5 minutos, `Cache-Control: max-age=300`), os cabeçalhos de segurança e a página 404 saem, e o disjuntor de custo fica sem efeito até a liberação. O alerta do Budgets continua valendo.
 - **A CSP confere os scripts do HTML por hash, e o hash muda com a quebra de linha.** O deploy roda no Linux (arquivos em LF) e calcula os hashes dos mesmos arquivos que envia, então eles batem. Um deploy feito à mão no Windows também é coerente (calcula e envia em CRLF). O que não funciona é misturar: calcular num formato e enviar no outro.
 - **Sem domínio próprio:** a loja usa o endereço do CloudFront, que mudaria se a distribuição fosse recriada.
-- **Pagamento simulado:** o checkout cria o pedido, mas não cobra.
+- **Pagamento simulado:** o checkout cria o pedido, mas não cobra. No chat, o Pix é um QR Code de demonstração, e o cliente marca como pago.
 - **A busca depende das fichas:** o Nova só sabe o que está escrito nelas. O catálogo não diz tecido nem para quem é o pijama, então "pijama de algodão" ou "pijama feminino" voltam vazios. Pedidos vagos ("fofo", "presente") trazem até 4 produtos escolhidos pelo modelo, que podem variar de gosto. Se o Nova falhar, o plano B (só embeddings) volta a errar casos como "algo fresco".
 - **A primeira busca depois de muito tempo parada ainda paga a Lambda acordando**, mas caiu de 4,9 s (OpenAI) para 1,9 s (Titan v2, medido em 21/12/2026). Se ainda incomodar, dá para manter a Lambda acordada com uma chamada agendada.
 - **A consultora depende do que a base recupera:** se a busca na Knowledge Base trouxer o trecho errado, o prompt não corrige (foi o caso do "fresquinho", resolvido na base). Às vezes ela enfeita uma qualidade que a ficha não diz ("tecido leve"), nem sempre segue a regra de emojis, e os testes 8, 9 e 10 ainda não foram feitos.
-- **Custo da consultora no pior caso acima do teto:** 300 mensagens por dia, todos os dias, dariam ~US$ 36 por mês. O limite ficou alto de propósito durante a avaliação, com o alerta do Budgets como proteção (ver [Custos](#custos)).
+- **Custo da consultora do Desafio 2 no pior caso acima do teto:** 300 mensagens por dia, todos os dias, dariam ~US$ 36 por mês. O limite ficou alto de propósito durante a avaliação, com o alerta do Budgets como proteção (ver [Custos](#custos)).
 - **Cadastro ainda envia a senha ao Cognito** (é assim que ele cria o verificador do SRP), por HTTPS, direto do navegador.
 - **Sem testes de carga** além do teste de throttling; o limite de 2 req/s é de propósito, para custo.
 - **Um só ambiente** (não há dev/prod separados), por custo e escopo do desafio.
 
 ## Histórico do projeto
 
-A Pijamoon nasceu no desafio "Minha Loja no Ar" do bootcamp e foi evoluindo neste mesmo repositório:
+A Pijamoon nasceu no desafio "Minha Loja no Ar" do bootcamp e foi evoluindo:
 
 1. **Site estático** com o catálogo em um arquivo JSON, publicado em S3 + CloudFront.
 2. **Catálogo no Supabase**, consultado direto pelo navegador.
@@ -805,5 +850,6 @@ A Pijamoon nasceu no desafio "Minha Loja no Ar" do bootcamp e foi evoluindo nest
 4. **Deploy automático do site** com GitHub Actions e OIDC.
 5. **Desafio 1:** toda a infraestrutura em CDK, numa conta AWS nova, com o checkout orientado a eventos.
 6. **Desafio 2:** IA no catálogo e na busca: GEO, ficha técnica com o Bedrock, busca semântica com o Nova Pro e a consultora virtual com RAG.
+7. **Desafio 3:** em squad e num repositório próprio, o agente de compras no Bedrock AgentCore, com a compra fechada no chat.
 
 Os arquivos das fases anteriores (como o SQL do Supabase e as notas da entrega do bootcamp) saíram da pasta do projeto, mas continuam no histórico do Git.
